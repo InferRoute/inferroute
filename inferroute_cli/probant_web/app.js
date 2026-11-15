@@ -2594,7 +2594,9 @@ function matterName(id) {
       // was a hard-coded zero dressed as a measurement, and an absolute claim the product does not make.
       did ? `${summary.requests} request${summary.requests === 1 ? "" : "s"} to the AI machine · ${kb(summary.sealed_bytes)} sealed on this computer, each to the machine it checked first.`
           : "Nothing was asked in this session, so there is nothing to export."));
-    box.append(el("div", "", did ? "Export the record to keep it (button on the right), then close this tab."
+    // Ended for inactivity, this page's server stops a moment later (as for the home page's End): export is on the
+    // matter's page in Anteriora home then, so the line pointing at the button here is left out.
+    if (summary.reason !== "idle") box.append(el("div", "", did ? "Export the record to keep it (button on the right), then close this tab."
                                  : "Start another session when you are ready — a session is just a sitting, and the matter keeps everything."));
     wayOut(box);
     box.hidden = false;

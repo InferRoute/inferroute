@@ -3213,3 +3213,17 @@ def test_a_name_check_that_ran_no_search_is_not_marked_checked():
     src = (Path(__file__).resolve().parents[1] / "inferroute_cli" / "probant_web" / "home.js").read_text()
     names, checked = src.index('s.kind === "names" && !s.tm_searches'), src.index('"✓ checked" : "◐ see details"')
     assert names < checked
+
+
+def test_a_suggest_names_first_message_is_also_sent_only_once(tmp_path):
+    """15 Nov: a name check started with "Suggest names for me" has the page's suggestion as its first message. The
+    session's once-only guard is the same: a second auto send of it, from any tab, is refused."""
+    from fastapi.testclient import TestClient
+    b = _names_bridge(tmp_path)
+    b.autosend_text = "Suggest a few names and check each one"
+    c = TestClient(b.app(), base_url="http://127.0.0.1:43210")
+    c.headers.update({"authorization": f"Bearer {b.token}"})
+    assert c.post("/api/prompt", json={"text": "Check the names in my notes", "auto": True}).json()["skipped"] is True
+    assert c.post("/api/prompt", json={"text": "Suggest a few names and check each one", "auto": True}).json() == {"ok": True}
+    assert c.post("/api/prompt", json={"text": "Suggest a few names and check each one", "auto": True}).json()["skipped"] is True
+    assert [p["message"] for p in b.proc.stdin.lines if p["type"] == "prompt"] == ["Suggest a few names and check each one"]

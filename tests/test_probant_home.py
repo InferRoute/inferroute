@@ -974,10 +974,35 @@ def test_the_pages_return_to_a_running_session_and_offer_to_continue_a_finished_
     assert 'send(String(s.draft))' not in app_js
     # The one exception (22 Oct, name checks started from the dialog): the app sends ONE fixed sentence, only on
     # a name session the home server started with auto=names, never a continuation's draft.
-    assert 'const NAMES_FIRST = "Check the names in my notes";' in app_js and "sendAuto(NAMES_FIRST)" in app_js
+    # 15 Nov: or, for "Suggest names for me", the suggestion the page already offers: one of two fixed sentences.
+    assert 'const NAMES_FIRST = "Check the names in my notes";' in app_js
+    assert 'const NAMES_SUGGEST = "Suggest a few names and check each one";' in app_js
+    assert "[NAMES_FIRST, NAMES_SUGGEST].find((t) => t === String(s.draft))" in app_js and "sendAuto(autoFirst)" in app_js
     home_py = (Path(__file__).resolve().parents[1] / "inferroute_cli" / "probant_home.py").read_text()
     assert 'NAMES_FIRST_MESSAGE = "Check the names in my notes"' in home_py
-    assert 'str(d.get("auto") or "") == "names" and rec.get("kind") == "name" and not earlier' in home_py
+    assert 'autosend = auto in AUTO_FIRST and rec.get("kind") == "name" and not earlier' in home_py
+
+
+def test_a_name_check_started_to_suggest_names_sends_the_suggestion_once(home, monkeypatch):
+    """15 Nov: "Suggest names for me" creates a name check with no names, only the product and markets; its session's
+    first message is the page's own suggestion sentence. Any other `auto` sends nothing, and a patent matter never
+    gets one."""
+    h, c, _ = home
+    notes = ("Names being considered (one per line):\n\n\nThe product, in one or two sentences:\nA filter bottle.\n\n"
+             "Where you will sell it (for example France, the EU, the US):\nFrance\n")
+    assert c.post("/api/matters", json={"client": "Acme", "matter": "bottle", "kind": "name", "disclosure": notes}).json()["ok"]
+    c.post("/api/matters", json={"client": "Acme", "matter": "cooling"})
+    seen = []
+    monkeypatch.setattr(H.subprocess, "Popen", lambda argv, **kw: seen.append(kw["env"]) or FakeProc([]))
+    c.post("/api/sessions", json={"id": "Acme/bottle", "auto": "suggest"})
+    assert seen[-1]["IR_PROBANT_DRAFT"] == H.NAMES_SUGGEST_MESSAGE == "Suggest a few names and check each one"
+    assert seen[-1]["IR_PROBANT_AUTOSEND"] == "1"
+    app_js = (STATIC / "app.js").read_text()
+    assert f'"{H.NAMES_SUGGEST_MESSAGE}"' in app_js                      # the very sentence the page offers
+    for mid, auto in (("Acme/cooling", "suggest"), ("Acme/cooling", "names")):
+        h.launches.items.clear()
+        c.post("/api/sessions", json={"id": mid, "auto": auto})
+        assert "IR_PROBANT_AUTOSEND" not in seen[-1] and "IR_PROBANT_DRAFT" not in seen[-1]
 
 
 def test_a_past_sessions_searches_fold_and_use_their_own_columns():
@@ -1023,7 +1048,20 @@ def test_a_first_name_check_continues_by_itself_after_the_trademark_data_is_inst
     was left at the install card. The dialog now remembers the check, and a finished install starts it."""
     js = (STATIC / "home.js").read_text()
     assert 'sessionStorage.setItem("anteriora-auto-check", r.id)' in js
-    assert 'if (pending && pending === m.id)' in js and 'await api("/api/sessions", { id: m.id, auto: "names" });' in js
+    assert 'if (pending && pending === m.id)' in js and 'await api("/api/sessions", { id: m.id, auto });' in js
+    # 15 Nov: a check started to have names suggested continues as one (the kind is remembered beside the id)
+    assert 'sessionStorage.setItem("anteriora-auto-kind", auto)' in js
+    assert 'sessionStorage.getItem("anteriora-auto-kind") === "suggest" ? "suggest" : "names"' in js
+
+
+def test_the_new_check_dialog_can_ask_for_names_to_be_suggested():
+    """15 Nov: a founder with no names yet chooses "Suggest names for me": names are not required, the product is,
+    and the check starts with auto "suggest" (the server turns that into the page's own suggestion sentence)."""
+    js = (STATIC / "home.js").read_text()
+    assert 'radio("have", "I have names to check"), sug = radio("suggest", "Suggest names for me")' in js
+    assert "const nf = nameFields({}, { suggestable: true });" in js
+    assert 'const auto = suggesting ? "suggest" : names.length ? "names" : "";' in js
+    assert 'await api("/api/sessions", { id: r.id, auto });' in js
 
 
 def test_the_key_card_says_who_to_ask_for_a_key():

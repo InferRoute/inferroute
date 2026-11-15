@@ -277,19 +277,38 @@
       el("span", "field-hint", "Optional. Other countries' own registers are not in this copy, so they are not searched."));
     return { node, value: () => [...boxes.filter((b) => b.box.checked).map((b) => b.word), other.value.trim()].filter(Boolean).join(", ") };
   }
-  function nameFields(values) {
+  function nameFields(values, opts) {
     const v = values || {};
     const names = input("textarea", "Kwench\nAquelia");
     names.rows = 4; names.value = v.names || "";
     const product = input("textarea", "A reusable water bottle with a built-in filter and a hydration-tracking app.");
     product.rows = 3; product.value = v.product || "";
     const markets = marketChoices(v.markets || "");
+    const namesRow = field("Names to check", names, "One per line. Each is searched with its close spellings and sound-alikes.");
+    // "Suggest names for me" (15 Nov): a founder with no names yet describes the product and markets only; the check
+    // then starts with the session page's own suggestion, and the assistant proposes names and searches each one.
+    // Offered when a check is created; the notes it writes are the same three blocks, with the names block empty.
+    let suggest = null;
+    const choice = [];
+    if (opts && opts.suggestable) {
+      const group = `name-mode-${++formFieldId}`;
+      const radio = (value, label) => {
+        const r = input("radio"); r.name = group; r.value = value; r.checked = value === "have";
+        r.addEventListener("change", () => { namesRow.hidden = r.value === "suggest" && r.checked; });
+        return { r, node: el("label", "market-choice", r, el("span", "", label)) };
+      };
+      const have = radio("have", "I have names to check"), sug = radio("suggest", "Suggest names for me");
+      suggest = sug.r;
+      choice.push(el("div", "field", el("span", "field-label", "Names"), el("div", "market-choices", have.node, sug.node),
+        el("span", "field-hint", "To have names suggested, describe the product: the assistant proposes a few and searches each one.")));
+    }
     return { names, product, markets,
-      nodes: [field("Names to check", names, "One per line. Each is searched with its close spellings and sound-alikes."),
+      nodes: [...choice, namesRow,
         field("What the product is", product, "One or two sentences. The assistant uses it to choose the trademark classes."),
         markets.node],
-      value: () => composeNameNotes(names.value, product.value, markets.value()),
-      count: () => names.value.split(/\n|,/).map((x) => x.trim()).filter(Boolean).length };
+      suggesting: () => Boolean(suggest && suggest.checked),
+      value: () => composeNameNotes(suggest && suggest.checked ? "" : names.value, product.value, markets.value()),
+      count: () => (suggest && suggest.checked ? "" : names.value).split(/\n|,/).map((x) => x.trim()).filter(Boolean).length };
   }
 
   // The three jobs' icons (brand kit icons/), drawn as SVG nodes: this page builds no markup from strings.
@@ -333,7 +352,7 @@
     // The hint under the choice speaks about the choice made (21 Oct audit: the trademark hint showed under "An invention").
     const KIND_HINT = { invention: "The assistant searches about 30.4 million US, European and WIPO patent publications, through a sealed machine this computer checks first.",
       name: "Names are searched on this computer, in a copy of the US, French and EU trademark registers and of international registrations designating France or the EU (the EU marks and the international registrations come from INPI's open-data copy, which misses some)." };
-    const nf = nameFields();
+    const nf = nameFields({}, { suggestable: true });
     const nameBox = el("div", "name-fields", ...nf.nodes);
     // The check's own name follows the first name typed, until the person writes one themselves.
     let slugTouched = false;
@@ -350,8 +369,11 @@
     const err = el("p", "form-error");
     const create = button("Create matter", "primary", async () => {
       err.textContent = "";
+      const suggesting = kind.value === "name" && nf.suggesting();
       if (kind.value === "name") {
-        if (!nf.count()) { err.textContent = "Write at least one name to check."; nf.names.focus(); return; }
+        if (suggesting && !nf.product.value.trim()) { err.textContent = "Describe the product, so the assistant can suggest names for it."; nf.product.focus(); return; }
+        if (!suggesting && !nf.count()) { err.textContent = "Write at least one name to check, or choose Suggest names for me."; nf.names.focus(); return; }
+        if (suggesting && !slugTouched && !matter.value.trim()) matter.value = "name-ideas";
         text.value = nf.value();
       }
       if (!validation.validate()) return;
@@ -361,18 +383,20 @@
                                              priority_date: kind.value === "name" ? "" : date.value, disclosure: text.value });
         closeDialog();
         // A name check starts at once: the session is started here and opens itself when it is ready, and its
-        // first message is sent by the app (UX review, 22 Oct). Only when at least one name is listed.
+        // first message is sent by the app (UX review, 22 Oct). Only when at least one name is listed, or when the
+        // founder asked for names to be suggested (15 Nov): then the first message is the suggestion.
         const names = kind.value === "name" ? (text.value.match(/^\s*[-*•]\s*\S.*$/gm) || []) : [];
+        const auto = suggesting ? "suggest" : names.length ? "names" : "";
         let tmReady = true;
-        if (names.length) { try { tmReady = !!(await api("/api/tm-index")).installed; } catch (_) { tmReady = false; } }
-        if (names.length && !tmReady) {
+        if (auto) { try { tmReady = !!(await api("/api/tm-index")).installed; } catch (_) { tmReady = false; } }
+        if (auto && !tmReady) {
           // First check on this computer: the registers are downloaded once, then the check starts by itself
           // (0.9.122 test: a new founder pressed Check and was left at the install card, the flow lost).
-          try { sessionStorage.setItem("anteriora-auto-check", r.id); } catch (_) { /* starts by hand instead */ }
+          try { sessionStorage.setItem("anteriora-auto-check", r.id); sessionStorage.setItem("anteriora-auto-kind", auto); } catch (_) { /* starts by hand instead */ }
           toast("First, Anteriora downloads the trademark registers once (about 250 MB). Your check starts by itself after that.", "info");
-        } else if (names.length) {
+        } else if (auto) {
           try {
-            await api("/api/sessions", { id: r.id, auto: "names" });
+            await api("/api/sessions", { id: r.id, auto });
             try { sessionStorage.setItem("anteriora-auto-open", r.id); } catch (_) { /* opens by hand instead */ }
             toast("Your check is starting. The assistant opens in a moment.", "info");
           } catch (e) { toast(`Matter ${r.id} created. ${e.message}`, "info"); }
@@ -434,10 +458,12 @@
       const nf = nameFields(parsed || {});
       const err = el("p", "form-error");
       const save = button("Save", "primary", async () => {
-        if (!nf.count()) { err.textContent = "Write at least one name to check."; nf.names.focus(); return; }
+        // A check started with "Suggest names for me" has no names until the assistant suggests them: the product
+        // alone is enough to save (15 Nov).
+        if (!nf.count() && !nf.product.value.trim()) { err.textContent = "Write at least one name to check, or what the product is."; nf.names.focus(); return; }
         try {
           await api("/api/disclosure", { id: matterId, text: nf.value() });
-          closeDialog(); toast(`Saved: ${plural(nf.count(), "name", "names")} to check.`, "info"); onSaved();
+          closeDialog(); toast(nf.count() ? `Saved: ${plural(nf.count(), "name", "names")} to check.` : "Saved.", "info"); onSaved();
         } catch (e) { err.textContent = e.message; }
       });
       dialog("Names and product", [el("p", "", "What the assistant reads when it checks your names. Saved with this check on this computer."),
@@ -1139,9 +1165,11 @@
             let pending = "";
             try { pending = sessionStorage.getItem("anteriora-auto-check") || ""; } catch (_) { /* none */ }
             if (pending && pending === m.id) {
-              try { sessionStorage.removeItem("anteriora-auto-check"); } catch (_) { /* ignore */ }
+              let auto = "names";
+              try { auto = sessionStorage.getItem("anteriora-auto-kind") === "suggest" ? "suggest" : "names"; } catch (_) { /* names */ }
+              try { sessionStorage.removeItem("anteriora-auto-check"); sessionStorage.removeItem("anteriora-auto-kind"); } catch (_) { /* ignore */ }
               try {
-                await api("/api/sessions", { id: m.id, auto: "names" });
+                await api("/api/sessions", { id: m.id, auto });
                 try { sessionStorage.setItem("anteriora-auto-open", m.id); } catch (_) { /* opens by hand */ }
                 toast("Your check is starting. The assistant opens in a moment.", "info");
               } catch (e) { toast(e.message, "error"); }

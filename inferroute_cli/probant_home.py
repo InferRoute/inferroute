@@ -729,6 +729,11 @@ NEEDS_KEY_WORDS = "Add your InferRoute key first — the box at the top of the M
 
 DRAFT_LIMIT = 8000
 NAMES_FIRST_MESSAGE = "Check the names in my notes"
+# "Suggest names for me" in the new-check dialog (15 Nov): no names listed, only the product and the markets, so the
+# first message is the suggestion the session page already offers, word for word (app.js ideas). Still one fixed
+# sentence per kind of start, and still sent once: the session's own guard refuses a second auto send.
+NAMES_SUGGEST_MESSAGE = "Suggest a few names and check each one"
+AUTO_FIRST = {"names": NAMES_FIRST_MESSAGE, "suggest": NAMES_SUGGEST_MESSAGE}
 
 NOTES_DIR = "previous-sessions"
 NOTES_LIMIT = 400_000
@@ -1278,9 +1283,10 @@ class Home:
                 draft = notes["message"]
             # A name check started from the new-matter dialog: its first message is sent by the app, so the founder
             # lands on a check already running (UX review, 22 Oct). Only for a name matter, and only that message.
-            autosend = str(d.get("auto") or "") == "names" and rec.get("kind") == "name" and not earlier
+            auto = str(d.get("auto") or "")
+            autosend = auto in AUTO_FIRST and rec.get("kind") == "name" and not earlier
             if autosend:
-                draft = NAMES_FIRST_MESSAGE
+                draft = AUTO_FIRST[auto]
             return home.launches.view(home.launches.start(f"{client}/{matter}", draft=draft, autosend=autosend,
                                                           readable=notes["path"] if earlier else ""))
 

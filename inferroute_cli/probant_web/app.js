@@ -2795,9 +2795,13 @@ function matterName(id) {
     // it was never sent, and the send itself is marked auto so the server refuses a second one from any tab
     // (rc 0.9.125: a new tab's sessionStorage was empty and the whole check ran again).
     // Only ever this one fixed sentence: a continuation's draft (an earlier session's notes) is never sent for you.
+    // "Suggest names for me" (15 Nov) starts with the suggestion this page offers below, word for word: still one of
+    // two fixed sentences, never a draft's text.
     const NAMES_FIRST = "Check the names in my notes";
-    if (nameSession && s.autosend && String(s.draft) === NAMES_FIRST && !s.busy) {
-      setTimeout(() => sendAuto(NAMES_FIRST), 800);
+    const NAMES_SUGGEST = "Suggest a few names and check each one";
+    const autoFirst = [NAMES_FIRST, NAMES_SUGGEST].find((t) => t === String(s.draft));
+    if (nameSession && s.autosend && autoFirst && !s.busy) {
+      setTimeout(() => sendAuto(autoFirst), 800);
     } else if (s.draft && !s.draft_auto && !$("input").value) {
       const box = $("input");
       box.value = String(s.draft);
@@ -2854,7 +2858,7 @@ function matterName(id) {
     }
     const sugg = $("suggestions");
     const ideas = readingSession ? [] : nameSession
-      ? ["Check the names in my notes", "Which trademark classes does my product fall in?", "Suggest a few names and check each one"]
+      ? [NAMES_FIRST, "Which trademark classes does my product fall in?", NAMES_SUGGEST]
       : s.search
       ? ["Run a prior-art survey of the disclosure", "Summarise the disclosure's key technical features", "Which features are most likely to have prior art?"]
       : ["Summarise the disclosure's key technical features", "What would a prior-art search need to cover?"];

@@ -773,9 +773,12 @@ class Bridge:
         return self.idle_seconds > 0 and self.mode in ("matter", "names") and not self.oneshot
 
     def outstanding(self) -> bool:
-        """The assistant is mid-turn, a tool call (a search) is in flight, an approval prompt is open or a question
-        is waiting to be sent: never ended for inactivity then."""
-        return bool(self.busy or self.running_tools or self.dialogs or self.pending_prompts or self._draining)
+        """The assistant is mid-turn, a tool call (a search) is in flight or a question is waiting to be sent: never
+        ended for inactivity then. An open APPROVAL PROMPT is the person's turn, not work in flight (anteriora-lead,
+        15 Nov): its clock runs, and at the end the pending search is declined, never run (end_for_idle)."""
+        if self.dialogs:
+            return bool(self.pending_prompts)
+        return bool(self.busy or self.running_tools or self.pending_prompts or self._draining)
 
     def idle_left(self) -> float:
         return self.idle_seconds - (time.monotonic() - self.last_activity)
@@ -810,6 +813,19 @@ class Bridge:
         """End it as the home page's End does (that End is a SIGTERM, whose handler is closed + stop_agent): the agent
         is stopped, the page does not linger, so the launcher returns and settles the billing permit as for any End."""
         self.ended_reason = "idle"
+        # A prompt nobody answered is declined, exactly as the person's "No" would: the search is never sent.
+        for did, pending in list(self.dialogs.items()):
+            self.dialogs.pop(did, None)
+            answer: Dict[str, Any] = {"type": "extension_ui_response", "id": did}
+            if pending.get("method") == "confirm":
+                answer["confirmed"] = False
+            else:
+                answer["cancelled"] = True
+            try:
+                await self.send(answer)
+            except RuntimeError:
+                pass                                   # the agent is being stopped next anyway; nothing was approved
+            self.publish({"kind": "dialog_closed", "id": did, "answer": "declined"})
         await self.stop_agent()
         # A moment for the page to receive the "ended" event before the server goes away with `closed`.
         await asyncio.sleep(IDLE_CLOSE_DELAY)

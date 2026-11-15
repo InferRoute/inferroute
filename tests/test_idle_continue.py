@@ -26,9 +26,10 @@ NAME_SID = "20261023T160900Z-0a1b2c3d"
 class _Stdin:
     def __init__(self):
         self.closed = False
+        self.written = []
 
     def write(self, b):
-        pass
+        self.written.append(b)
 
     async def drain(self):
         return None
@@ -105,7 +106,7 @@ def test_an_idle_session_warns_then_ends_for_inactivity(tmp_path):
     assert end["reason"] == "idle" and "failed" not in end                          # ended, not a failure
 
 
-@pytest.mark.parametrize("outstanding", ["busy", "tool", "dialog", "queued"])
+@pytest.mark.parametrize("outstanding", ["busy", "tool", "queued"])
 def test_never_ended_mid_turn_or_with_a_search_in_flight(tmp_path, outstanding):
     b = _bridge(tmp_path)
 
@@ -116,8 +117,6 @@ def test_never_ended_mid_turn_or_with_a_search_in_flight(tmp_path, outstanding):
             b.busy = True
         elif outstanding == "tool":
             b.running_tools["c1"] = "prior_art_search"
-        elif outstanding == "dialog":
-            b.dialogs["d1"] = {"method": "confirm"}
         else:
             b.pending_prompts.append("and then?")
         for _ in range(3):
@@ -127,6 +126,26 @@ def test_never_ended_mid_turn_or_with_a_search_in_flight(tmp_path, outstanding):
         # The window counts from when the work finished, not from before it.
         b.busy, b.running_tools, b.dialogs, b.pending_prompts = False, {}, {}, []
         assert await b.idle_tick() is False
+    asyncio.run(run())
+
+
+def test_an_approval_prompt_left_unanswered_ends_the_session_and_the_search_is_declined(tmp_path):
+    """anteriora-lead 15 Nov: an approval prompt is the person's turn, not work in flight. Left unanswered for the
+    window, the session ends like any idle one, and the pending search is DECLINED (never run) before the agent stops,
+    even though the search tool is formally in flight while it waits for the answer."""
+    import json as _json
+    b = _bridge(tmp_path)
+
+    async def run():
+        _proc(b)
+        b.busy = True
+        b.running_tools["c1"] = "prior_art_search"                     # waiting at its approval step
+        b.dialogs["d1"] = {"method": "confirm", "id": "d1"}
+        b.last_activity = time.monotonic() - 10                         # long past the window
+        assert await b.idle_tick() is True
+        assert b.ended_reason == "idle" and b.dialogs == {}
+        sent = [_json.loads(x) for x in b.proc.stdin.written if x.strip()] if hasattr(b.proc.stdin, "written") else []
+        assert {"type": "extension_ui_response", "id": "d1", "confirmed": False} in sent, sent
     asyncio.run(run())
 
 
@@ -230,7 +249,7 @@ def test_the_pages_warn_and_offer_continue():
     app = (STATIC / "app.js").read_text()
     html = (STATIC / "index.html").read_text()
     assert '<div id="idle" class="stalled idle" hidden></div>' in html
-    assert "This session ends in ${mins} minute${mins === 1 ? \"\" : \"s\"} unless you continue." in app
+    assert "This session ends in ${mins} minute${mins === 1 ? \"\" : \"s\"} unless you keep it open." in app
     assert '"Keep it open"' in app and 'api("/api/keep-open", {})' in app
     assert 'summary.reason === "idle"' in app and "goHome(`/continue/" in app
     home = (STATIC / "home.js").read_text()

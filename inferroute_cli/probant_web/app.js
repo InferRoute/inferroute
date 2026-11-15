@@ -2543,7 +2543,7 @@ function matterName(id) {
     box.hidden = !on || ended;
     if (!on || ended) return;
     const mins = Math.max(1, Math.round(((Number(endsAt) || 0) - serverNow()) / 60000)) || 5;
-    box.append(el("p", "", `This session ends in ${mins} minute${mins === 1 ? "" : "s"} unless you continue.`));
+    box.append(el("p", "", `This session ends in ${mins} minute${mins === 1 ? "" : "s"} unless you keep it open.`));
     const keep = el("button", "primary", "Keep it open");
     keep.type = "button";
     keep.addEventListener("click", async () => {

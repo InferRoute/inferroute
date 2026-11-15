@@ -1511,9 +1511,13 @@
         try { await api("/api/sessions", { id: matterId, continue_from: sid }); location.hash = `#/matter/${enc(matterId)}`; }
         catch (e) { toast(e.message, "error"); }
       });
-      next.append(cont, el("span", "sub", isName
-        ? "Starts a new check that begins from this one: its conversation, searches and report are put in the matter's folder for the assistant to read. You edit the first message before anything is sent."
-        : "Starts a new session that begins from this one: its conversation, searches and marks are put in the matter's folder for the assistant to read. You edit the first message before anything is sent."));
+      // "It uses one unit." only when the matter's current unit no longer covers it (anteriora-lead, 15 Nov): within the
+      // cover a continued session reuses the matter's permit, and the relay serves only a live, in-date permit, so the
+      // server is what decides; the page just says which case this is.
+      const unitLine = covered === false ? " It uses one unit." : "";
+      next.append(cont, el("span", "sub", (isName
+        ? "Starts a new check that begins from this one: its conversation, searches and report are put in the matter's folder for the assistant to read. You can edit the first message before anything is sent."
+        : "Starts a new session that begins from this one: its conversation, searches and marks are put in the matter's folder for the assistant to read. You can edit the first message before anything is sent.") + unitLine));
       // A fresh check of the names is still there, second: it writes its own report and keeps this one under "Earlier reports".
       if (isName) next.append(button("Check the names again", "ghost", (ev) => startSession(matterId, () => { location.hash = `#/matter/${enc(matterId)}`; },
           "name", { covered, at: ev.currentTarget })));

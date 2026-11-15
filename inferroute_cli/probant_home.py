@@ -425,7 +425,12 @@ def units_view() -> Dict[str, Any]:
         plan only while it is live.
 
     Never raises: no answer is {billing: "unknown"}, and the page then shows nothing (a session start still refuses
-    with the service's own words)."""
+    with the service's own words).
+
+    ABUSE: this is a DISPLAY, computed on a computer the founder controls; a modified client can show any number and
+    gains nothing by it. What a session may use is decided by the site's POST /api/anteriora/permit (units.ts
+    reserve: one unit from a live plan's allowance under its cap, else from the bought balance, else 402), and the
+    relay and the search gate refuse a session whose permit is missing, expired, used up or not this account's."""
     from . import anteriora_billing as B
     override = os.environ.get("IR_ANTERIORA_BILLING")
     if override == "0":
@@ -459,7 +464,11 @@ def unit_covered(rec: Dict[str, Any], account: Optional[str] = None) -> bool:
     """Whether the matter's permit still covers a new session, so starting one takes no unit: the same test
     anteriora_billing.before_session makes (a live permit, not marked used up, taken under this key's account).
     Read from the matter record alone (no network), so the page can tell a matter that needs a unit from one that
-    does not. `account`: the key's account tag, when the caller already has it."""
+    does not. `account`: the key's account tag, when the caller already has it.
+
+    ABUSE: the matter record is on the founder's computer, so "covered" is the client's claim. It only decides
+    whether the page asks for a unit before starting; a permit the site no longer honours is refused by the relay
+    and the search gate (permit_expired, permit_used_up, permit_invalid), whatever this says."""
     from . import anteriora_billing as B
     try:
         held = B.current_permit(rec)

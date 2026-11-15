@@ -98,6 +98,9 @@
   // billing is on; "off" or no answer shows nothing. Never awaited by a page render: the line fills in when the
   // answer comes. The same answer lets a session start say "no searches left" before anything starts; the
   // server's own refusal (the account service's 402) stays the backstop.
+  // ABUSE: everything here runs in the founder's browser and can be skipped or edited. It saves an honest person a
+  // start that would fail; it enforces nothing. The site's permit call (one unit, or 402) and the relay's and search
+  // gate's permit checks are the enforcement.
   let units = null, unitsAsked = null;
   const unitsOn = (u) => !!u && u.billing === "units";
   function refreshUnits() {

@@ -928,7 +928,7 @@ def failure_message(tail: List[str]) -> str:
 # right key.
 KEY_REFUSED_WORDS = ("The key saved on this computer was not accepted: it may have been copied wrong, replaced or "
                      "withdrawn, or it is an InferRoute key rather than an Anteriora key. Press Replace key and paste "
-                     "an Anteriora key from anteriora.inferroute.ai/account/key, then try again. Nothing was sent.")
+                     "an Anteriora key from anteriora.inferroute.ai/account/key, then try again. Your text was not sent.")
 KEY_MISSING_WORDS = ("No Anteriora key is saved on this computer. Add it with the box on the Matters page, then try "
                      "again. Nothing was sent.")
 

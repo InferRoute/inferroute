@@ -1069,7 +1069,8 @@ def test_the_key_card_says_who_to_ask_for_a_key():
     who had none. It now says where to ask, as text that can be copied."""
     js = (STATIC / "home.js").read_text()
     card = js[js.index("function keyCard"):js.index("// ── pages ──")]
-    assert '"sub selectable", "No key yet? Write to support@inferroute.ai."' in card
+    # Since the 13 Nov cut-over the key comes from the account page, not from support (15 Nov, cleared by lead).
+    assert '"sub selectable", "No key yet? Make one at anteriora.inferroute.ai/account/key. A key made on inferroute.ai is a different key and does not work in Anteriora."' in card
 
 
 def test_home_notices_are_shown_once_and_leave_with_their_page():
@@ -1312,7 +1313,7 @@ def test_the_start_request_carries_the_saved_key_to_the_wake_service_only(monkey
     monkeypatch.setattr(config, "load", lambda: config.Credentials(api_key="", api_url="https://api.inferroute.ai"))
     seen.clear()
     out = H._wake_request("https://wake.inferroute.ai")
-    assert not out["ok"] and "no InferRoute key" in out["reason"] and seen == {}
+    assert not out["ok"] and "no Anteriora key" in out["reason"] and seen == {}
 
 
 def test_the_wake_status_is_reduced_to_what_the_page_shows(monkeypatch):

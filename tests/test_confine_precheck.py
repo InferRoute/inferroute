@@ -44,7 +44,7 @@ def test_require_refuses_and_names_the_install_when_userns_restricted(stub):
     set_env("require")
     platform(address_level=False, restricted=True)
     ok, notice = P.confine_precheck()
-    assert not ok and "install-confine-profile.sh" in notice
+    assert not ok and "anteriora closed-box" in notice
 
 
 def test_require_refuses_off_linux(stub):

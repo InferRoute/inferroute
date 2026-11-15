@@ -66,5 +66,16 @@ if (await write("## Festo\n- FESTO (US 90000008, registered, class 7): same spel
 const refused = await write("## Festo\n- FESTO (US 91234567, registered, class 7)\n");
 if (!refused || !refused.reason.includes("US 91234567")) fail("a number no search returned was not refused");
 
+// 4. The filing date is shown on a hit and on its also-filings when the register gives one (15 Nov), as "filing
+// date", and a report that copies the line as shown is not refused for it (its status and classes still read).
+reply = { name: "Kwench", classes: ["32"], more: 0, filings: 2, hits: [{ ...hit("US", "80000010", "KWENCH",
+  [{ ...filing("FR", "5000010"), filed: "2015-06-01" }]), filed: "2019-03-01" }, hit("US", "80000011", "QUENCHY")] };
+const t4: string = (await search()).content[0].text;
+if (!t4.includes("(US 80000010, registered, classes 9, filing date 2019-03-01): same spelling")) fail("filing date missing on the hit: " + t4);
+if (!t4.includes("FR 5000010 (registered, classes 7, filing date 2015-06-01)")) fail("filing date missing on an also-filing: " + t4);
+if (!t4.includes("(US 80000011, registered, classes 9): same spelling")) fail("an empty filing date printed something: " + t4);
+if (await write("## Kwench\n- KWENCH (US 80000010, registered, classes 9, filing date 2019-03-01): same spelling.\n"))
+  fail("a report copying the filing date as shown was refused");
+
 if (bad) process.exit(1);
 console.log("trademark search tool: also-filings shown (six and a tail), names and filings counted apart, every filing citable");

@@ -1042,6 +1042,10 @@
     return t;
   }
 
+  // A mark's filing date, when the register gives one: every search has returned it, nothing showed it (15 Nov
+  // design review), and it decides which mark is earlier. Worded as the assistant and the CLI word it.
+  function filingDate(h) { return h && h.filed ? `, filing date ${h.filed}` : ""; }
+
   async function renderMatter(matterId) {
     const p = page();
     let m;
@@ -1185,11 +1189,11 @@
           for (const h of sr.hits || []) {
             const yours = (h.overlapping_classes || []).length ? ` · in your classes ${h.overlapping_classes.join(", ")}` : "";
             box.append(el("div", "search-hit",
-              el("div", "", el("b", "", h.text), ` — ${h.register} ${h.number}, ${h.status}, classes ${(h.classes || []).join(", ") || "none recorded"}${yours}`),
+              el("div", "", el("b", "", h.text), ` — ${h.register} ${h.number}, ${h.status}, classes ${(h.classes || []).join(", ") || "none recorded"}${filingDate(h)}${yours}`),
               el("div", "sub", (h.reasons || []).join("; ")),
               // The same name filed again (another register or another filing) is listed here, not as its own row.
               ...((h.also || []).length ? [el("div", "sub", "Also filed as: " + h.also.map((a) =>
-                `${a.register} ${a.number} (${a.status}, classes ${(a.classes || []).join(", ") || "none recorded"})`).join("; "))] : [])));
+                `${a.register} ${a.number} (${a.status}, classes ${(a.classes || []).join(", ") || "none recorded"}${filingDate(a)})`).join("; "))] : [])));
           }
           if (sr.more) box.append(el("p", "sub", `…and ${sr.more} more, less close.`));
           // A search that also covered Australian or Italian marks says what that costs and credits the data.

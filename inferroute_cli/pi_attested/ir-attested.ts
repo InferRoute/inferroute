@@ -1295,7 +1295,10 @@ export default function (pi: ExtensionAPI) {
 		// ── trademark search tool ── (tests/tm_search_tool_sim.ts runs this block: what the assistant is shown)
 		type TmHit = { register: string; number: string; text: string; status: string; classes: string[];
 			filed: string; reasons: string[]; overlapping_classes: string[];
-			also?: { register: string; number: string; text: string; status: string; classes: string[] }[] };
+			also?: { register: string; number: string; text: string; status: string; classes: string[]; filed?: string }[] };
+		// The filing date, when the register gives one (15 Nov: it decides which mark is earlier, and nothing showed
+		// it). "filing date", not "filed": "filed" is a status word the report check below reads after a number.
+		const filingDate = (f: { filed?: string }) => (f.filed ? `, filing date ${f.filed}` : "");
 		// Every mark a trademark search in this session returned to the assistant, by "US 12345678": what the
 		// report may cite (see the report check below).
 		const tmReturned = new Map<string, { status: string; classes: string[] }>();
@@ -1333,11 +1336,11 @@ export default function (pi: ExtensionAPI) {
 					(result.cautions?.length ? `\nCaution: ${result.cautions.join(" ")}` : "") +
 					(result.attribution?.length ? `\nData credit (put it in the report's data sources): ${result.attribution.join(" ")}` : "");
 				const lines = result.hits.map((h) => `- ${h.text.length > 120 ? `${h.text.slice(0, 119)}…` : h.text} ` +
-					`(${h.register} ${h.number}, ${h.status}, classes ${h.classes.join(", ") || "none recorded"}` +
+					`(${h.register} ${h.number}, ${h.status}, classes ${h.classes.join(", ") || "none recorded"}${filingDate(h)}` +
 					`${h.overlapping_classes.length ? `; overlaps ${h.overlapping_classes.join(", ")}` : ""}): ${h.reasons.join("; ")}` +
 					// The same name filed again (again, or in another register) is one hit with its other filings here;
 					// without this line the assistant was told to read "also" and never shown it.
-					(h.also?.length ? `\n  also filed as: ${h.also.slice(0, 6).map((a) => `${a.register} ${a.number} (${a.status}, classes ${a.classes.join(", ") || "none recorded"})`).join("; ")}` +
+					(h.also?.length ? `\n  also filed as: ${h.also.slice(0, 6).map((a) => `${a.register} ${a.number} (${a.status}, classes ${a.classes.join(", ") || "none recorded"}${filingDate(a)})`).join("; ")}` +
 						(h.also.length > 6 ? `; and ${h.also.length - 6} more` : "") : ""));
 				const text = [head, ...(lines.length ? lines : ["No close registered word marks found in this data."]),
 					...(result.more ? [`(${result.more} more ${result.more === 1 ? "name" : "names"}, less close)`] : []),

@@ -465,3 +465,12 @@ def test_a_logged_search_keeps_its_optional_registers_caution_and_credit(tmp_pat
     with_au, plain = T.logged_searches(tmp_path / "log")[-2:]
     assert with_au["also"] == ["AU"] and with_au["cautions"] == T.CAUTION["AU"] and with_au["attribution"]
     assert not {"also", "cautions", "attribution"} & set(plain)
+
+
+def test_the_filing_date_is_shown_on_each_mark_and_its_other_filings(index):
+    # Every hit has carried "filed" since the index was built; nothing showed it (15 Nov design review). It decides
+    # which mark is earlier, so the plain-text result shows it, said "filing date" ("filed" is a status word).
+    text = "\n".join(T.report_lines(index.search("Anteriora", ["42"])))
+    assert "(FR 8, registered, classes 45, filing date 2025-01-01)" in text
+    assert "US 9 (registered, classes 35, filing date 2024-02-01)" in text          # ANTERIOR again, under "also"
+    assert T.filing_date({"filed": ""}) == "" and T.filing_date({}) == ""

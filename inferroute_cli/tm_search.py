@@ -783,12 +783,21 @@ def group_same_name(hits: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
+def filing_date(h: Dict[str, Any]) -> str:
+    """', filing date 2019-03-01' when the register gives one, else nothing. Every hit has carried its filing date
+    since the index was built, but nothing showed it (15 Nov design review): it decides which mark is earlier.
+    Said as "filing date", not "filed", because "filed" is also a status word the report check reads."""
+    filed = str(h.get("filed") or "").strip()
+    return f", filing date {filed}" if filed else ""
+
+
 def _also_line(h: Dict[str, Any], most: int = 6) -> str:
     """'also EU 017558479 (registered, classes 9, 42); US 87…' for the copies grouped under an entry."""
     also = h.get("also") or []
     if not also:
         return ""
-    parts = [f"{a['register']} {a['number']} ({a['status']}, classes {', '.join(a['classes']) or 'none recorded'})"
+    parts = [f"{a['register']} {a['number']} ({a['status']}, classes {', '.join(a['classes']) or 'none recorded'}"
+             f"{filing_date(a)})"
              for a in also[:most]]
     more = f"; and {len(also) - most} more" if len(also) > most else ""
     return "    also filed as: " + "; ".join(parts) + more
@@ -814,7 +823,7 @@ def report_lines(result: Dict[str, Any]) -> List[str]:
         cls = ", ".join(h["classes"]) or "none recorded"
         flag = "  [your classes: " + ", ".join(h["overlapping_classes"]) + "]" if h["overlapping_classes"] else ""
         text = h["text"] if len(h["text"]) <= 90 else h["text"][:87] + "…"
-        out.append(f"{text}  ({h['register']} {h['number']}, {h['status']}, classes {cls}){flag}")
+        out.append(f"{text}  ({h['register']} {h['number']}, {h['status']}, classes {cls}{filing_date(h)}){flag}")
         out.append(f"    {'; '.join(h['reasons'])}")
         if h.get("also"):
             out.append(_also_line(h))

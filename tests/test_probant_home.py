@@ -1301,3 +1301,11 @@ def test_the_key_never_follows_a_redirect():
     assert h.redirect_request(None, io.BytesIO(), 302, "Found", {}, "http://evil.example/") is None
     # and the opener the wake calls use carries that handler
     assert any(isinstance(x, H._NoRedirectHandler) for x in H._NO_REDIRECT.handlers)
+
+
+def test_the_matter_page_shows_each_marks_filing_date():
+    """15 Nov design review: every search returned each mark's filing date and nothing showed it. The matter page
+    shows it on each mark and on each other filing of the same name, worded as the assistant reads it."""
+    js = (STATIC / "home.js").read_text()
+    assert 'function filingDate(h) { return h && h.filed ? `, filing date ${h.filed}` : ""; }' in js
+    assert js.count("${filingDate(h)}") >= 1 and js.count("${filingDate(a)}") >= 1

@@ -293,7 +293,11 @@ def test_the_home_page_builds_text_only_and_opens_only_links_this_computer_made(
         assert forbidden not in code, forbidden
     for tag in ("a", "img", "iframe", "script", "link", "object", "embed"):
         assert f'createElement("{tag}")' not in code and f'el("{tag}"' not in code, tag
-    assert code.count("window.open(") == 1
+    # The one other opener is a mark's outside link (privacy P10, 15 Nov), built in the code from the register and a
+    # digits-only number, or DuckDuckGo with the mark's text: no opener, no referrer (tests/mark_links_sim.js).
+    outside = code[code.index("function openOutside"):code.index("function markLinks")]
+    assert outside.count('window.open(url, "_blank", "noopener,noreferrer")') == 1
+    assert code.replace(outside, "").count("window.open(") == 1
     opener = code[code.index("function openLocal"):code.index("function toast")]
     assert "window.open(" in opener and "SESSION_LINK.test(url)" in opener and "RECORD_LINK.test(url)" in opener
     # Besides this computer's own links, exactly two GitHub pages, fixed in the code (20 Oct).
@@ -840,6 +844,8 @@ def test_going_somewhere_never_opens_another_tab_per_click():
     home_js = (STATIC / "home.js").read_text()
     app_js = (STATIC / "app.js").read_text()
     for name, js in (("home.js", home_js), ("app.js", app_js)):
+        if name == "home.js":   # except a mark's outside link: another site, opened with no opener (privacy P10)
+            js = js[:js.index("function openOutside")] + js[js.index("function markLinks"):]
         assert "_blank" not in re.sub(r"//[^\n]*", "", js), name
     opener = home_js[home_js.index("function openLocal"):home_js.index("function toast")]
     assert 'SESSION_LINK.test(url) ? "_self" : "probant-record"' in opener

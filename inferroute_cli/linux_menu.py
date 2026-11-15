@@ -71,7 +71,7 @@ def desktop_entry(program: Path, icon: Path) -> str:
         "Version=1.5",
         "Name=Anteriora",
         "GenericName=Prior-art and name check",
-        "Comment=Prior-art survey and trademark name check, with the assistant on a verified sealed machine",
+        "Comment=Prior-art survey and trademark name check",
         f"Exec={_exec_quote(str(program))}",
         f"Icon={_string_value(str(icon))}",
         "Terminal=false",

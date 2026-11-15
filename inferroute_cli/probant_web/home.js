@@ -33,14 +33,14 @@
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
     }); } catch (_) {
-      throw new Error("Could not reach Anteriora. Check that its Terminal is still running, then try again.");
+      throw new Error("Could not reach Anteriora. It may have stopped. Open Anteriora again, then reload this page.");
     }
     let data = {};
     try { data = await res.json(); } catch (_) { data = {}; }
     if (res.status === 401) { showNoKey(); throw new Error("no key"); }
     if (!res.ok) {
       const error = new Error(data.error || (res.status >= 500
-        ? "Anteriora could not finish this action. Try again; if it repeats, check the Terminal for details."
+        ? "Anteriora could not finish this action. Try again. If you started Anteriora from a terminal, the details are there."
         : "This action could not be completed. Refresh the page and try again."));
       error.fields = data.fields || {};
       throw error;

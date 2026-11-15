@@ -2176,7 +2176,7 @@ def run(open_browser: bool = True) -> int:
     if _reuse_enabled():
         again = running_home()
         if again:
-            print(f"\n  Anteriora is already running. Its page:  {again}", flush=True)
+            print(f"\n  Anteriora is already running. Its page: {again}", flush=True)
             if not (open_browser and launch_browser(again)):
                 print("  Open that link in your browser.", flush=True)
             print("", flush=True)

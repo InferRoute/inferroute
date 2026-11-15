@@ -1473,7 +1473,8 @@
     renderCheck(box, r);
   }
 
-  async function renderSession(matterId, sid) {
+  const idleWords = (m) => { const n = Math.round(Number(m) || 30); return `This session ended after ${n} minute${n === 1 ? "" : "s"} with no activity. You can continue from it.`; };
+  async function renderSession(matterId, sid, opts) {
     const p = page();
     let s;
     try { s = await api(`/api/session?id=${enc(matterId)}&sid=${enc(sid)}`); } catch (e) { clear(p); p.append(el("p", "form-error", e.message)); return; }
@@ -1487,6 +1488,8 @@
       el("p", "sub", `${s.surface === "browser" ? "In the browser" : s.surface === "terminal" ? "In the terminal" : "Screen not recorded"} · ${sessionCounts(s.kind === "names" ? s : { ...s, searches: s.searches.length }).join(" · ")}`)));
     // A session whose assistant never ran says so first, in plain words, and claims nothing below it.
     if (s.failed) p.append(failureNote("This session didn't run.", s.failure, ""));
+    // Ended for inactivity (probant_web.IDLE_MINUTES): one plain line; Continue is right below it.
+    if (s.ended_reason === "idle") p.append(el("p", "sub idle-ended", idleWords(s.idle_minutes)));
     // Continue: a finished session cannot be resumed (a stored transcript is never reopened in attested mode), so this
     // starts a NEW session that begins from this one: its conversation, searches and marks are put in the matter's
     // folder for the assistant to read. One session at a time per matter.
@@ -1499,18 +1502,23 @@
         el("span", "sub", "A session is already open on this matter, so a new one cannot start."));
     } else if (running && running.state === "starting") {
       next.append(button("Starting…", "primary", () => {}));
-    } else if (isName) {
-      // A name session keeps no conversation to continue from; what a founder wants next is a new check, which
-      // writes its own report and keeps this one under "Earlier reports".
-      next.append(button("Check the names again", "primary", (ev) => startSession(matterId, () => { location.hash = `#/matter/${enc(matterId)}`; },
-          "name", { covered, at: ev.currentTarget })),
-        el("span", "sub", "Starts a new check of the names in your notes. The report it writes is shown on the matter page; this session's report is kept there too."));
     } else {
-      next.append(button("Continue from this session", "primary", async (ev) => {
-        if (!(await unitsAllow("search", covered, showNoUnitsAt(ev.currentTarget)))) return;
+      // Continue, for a name check as for an invention session (15 Nov): name checks keep their conversation now, and
+      // the continuation's notes carry it with the trademark searches and the report that session wrote
+      // (probant_home._continue_names). Same unit rule as any start: within the matter's paid cover, no new unit.
+      const cont = button("Continue from this session", "primary", async (ev) => {
+        if (!(await unitsAllow(isName ? "name_check" : "search", covered, showNoUnitsAt(ev.currentTarget)))) return;
         try { await api("/api/sessions", { id: matterId, continue_from: sid }); location.hash = `#/matter/${enc(matterId)}`; }
         catch (e) { toast(e.message, "error"); }
-      }), el("span", "sub", "Starts a new session that begins from this one: its conversation, searches and marks are put in the matter's folder for the assistant to read. You edit the first message before anything is sent."));
+      });
+      next.append(cont, el("span", "sub", isName
+        ? "Starts a new check that begins from this one: its conversation, searches and report are put in the matter's folder for the assistant to read. You edit the first message before anything is sent."
+        : "Starts a new session that begins from this one: its conversation, searches and marks are put in the matter's folder for the assistant to read. You edit the first message before anything is sent."));
+      // A fresh check of the names is still there, second: it writes its own report and keeps this one under "Earlier reports".
+      if (isName) next.append(button("Check the names again", "ghost", (ev) => startSession(matterId, () => { location.hash = `#/matter/${enc(matterId)}`; },
+          "name", { covered, at: ev.currentTarget })));
+      // Arrived from a session page's Continue (#/continue/…): press it once, here, where the unit check runs.
+      if (opts && opts.autoContinue) setTimeout(() => cont.click(), 0);
     }
     p.append(next);
     p.append(el("div", "checks",
@@ -2474,6 +2482,13 @@
     // A matter id ("client/matter") travels encoded as ONE segment: #/matter/Acme%2Fcooling.
     if (parts[0] === "matter" && parts[1]) return renderMatter(parts[1]);
     if (parts[0] === "session" && parts[1] && parts[2]) return renderSession(parts[1], parts[2]);
+    // From a session page whose session ended (app.js Continue): this session's page, Continue pressed once. The
+    // address becomes the plain session page first, so Back does not press it again.
+    if (parts[0] === "continue" && parts[1] && parts[2]) {
+      history.replaceState(null, "", `#/session/${enc(parts[1])}/${enc(parts[2])}`);
+      lastRoute = location.hash;
+      return renderSession(parts[1], parts[2], { autoContinue: true });
+    }
     if (parts[0] === "document" && parts[1]) return renderDocument(parts[1]);
     if (parts[0] === "sharing") return renderSharing();
     if (parts[0] === "help") return renderHelp();

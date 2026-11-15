@@ -100,6 +100,18 @@ KILL_GRACE = float(os.environ.get("IR_PROBANT_KILL_GRACE", "3"))
 # and five seconds was not always enough even for a session that had written nothing (ADE, 3 Oct). A wedged
 # session still ends; it takes this long to be sure it was wedged.
 VM_END_GRACE = 60.0
+# AN OPEN SESSION ENDS AFTER THIS LONG WITH NOTHING HAPPENING (Henry, 15 Nov): no message from the person, nothing
+# from the assistant, no tool call. Open, a session holds the matter's one-session lock, the assistant program and an
+# unsettled billing permit (settled only at a session's end). It ends the way the home page's End ends it, and a
+# finished session can be continued, so ending a forgotten one costs nothing. Never mid-turn, never with a tool call,
+# an approval prompt or a queued question outstanding. 0 turns it off. The page warns IDLE_WARN_MINUTES before.
+IDLE_MINUTES = float(os.environ.get("IR_SESSION_IDLE_MINUTES", "30"))
+IDLE_WARN_MINUTES = 5.0
+IDLE_CLOSE_DELAY = 2.0
+ACTIVITY_KINDS = frozenset({"user", "busy", "assistant_start", "assistant_delta", "assistant_progress", "assistant_end",
+                            "tool_start", "tool_progress", "tool_end", "dialog", "dialog_closed"})
+# Printed by the launcher when a session ended this way; the home page reads it (probant_home.Launches._follow).
+IDLE_MARK = "The session ended after a period with no activity."
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; "
        "font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -538,6 +550,14 @@ class Bridge:
         self.stop_requested = False
         self._seq = 0
         self.closed = asyncio.Event()
+        # Inactivity (IDLE_MINUTES). `last_activity` moves with anything the person or the assistant does, and is held
+        # at "now" while anything is outstanding, so the window counts from the moment the session went quiet.
+        self.idle_seconds = IDLE_MINUTES * 60
+        self.idle_warn_seconds = IDLE_WARN_MINUTES * 60
+        self.last_activity = time.monotonic()
+        self.idle_warned = False
+        self.ended_reason = ""              # "idle" when this session was ended for inactivity
+        self._idler: Any = None
         # Set when this page is going away. The event stream never ends on its own — it is a long poll that
         # pings for ever — and uvicorn's graceful shutdown waits for open requests, so without this a launcher
         # asked to stop waits for the browser tab to be closed first. That is how `kill` on a wedged session
@@ -629,6 +649,11 @@ class Bridge:
             if agent:
                 self.last_agent = time.monotonic()
             return
+        # Activity is the conversation and its tools, from either side. NOT a status line or a notice: the extension
+        # updates the search machine's status on its own while nobody does anything, and that would keep a
+        # forgotten session open for ever.
+        if event.get("kind") in ACTIVITY_KINDS:
+            self.touch()
         if agent:
             self.last_agent = time.monotonic()
             if self.stalled:                       # it spoke again: withdraw the notice, don't leave it standing
@@ -731,6 +756,73 @@ class Bridge:
         # must be numbered after the result it follows. Numbered before it, the page — which skips anything at
         # or below the last number it saw — would drop the search result itself.
         self._time_search(event)
+
+    def session_id(self) -> str:
+        """This session's record id (the conversation is kept under it), for the page's Continue; "" without one."""
+        return self.conversation_file.name.split(".", 1)[0] if self.conversation_file is not None else ""
+
+    # ── inactivity ──
+    def touch(self) -> None:
+        """Something happened: the inactivity window starts again, and a warning on the page is withdrawn."""
+        self.last_activity = time.monotonic()
+        if self.idle_warned:
+            self.idle_warned = False
+            self.publish({"kind": "idle", "value": False})
+
+    def idle_applies(self) -> bool:
+        return self.idle_seconds > 0 and self.mode in ("matter", "names") and not self.oneshot
+
+    def outstanding(self) -> bool:
+        """The assistant is mid-turn, a tool call (a search) is in flight, an approval prompt is open or a question
+        is waiting to be sent: never ended for inactivity then."""
+        return bool(self.busy or self.running_tools or self.dialogs or self.pending_prompts or self._draining)
+
+    def idle_left(self) -> float:
+        return self.idle_seconds - (time.monotonic() - self.last_activity)
+
+    def idle_view(self) -> Dict[str, Any]:
+        """What the page shows on (re)load: whether the warning is up and when the session ends."""
+        if not self.idle_warned:
+            return {"warn": False}
+        return {"warn": True, "ends_at": round(time.time() * 1000 + max(0.0, self.idle_left()) * 1000)}
+
+    async def idle_tick(self) -> bool:
+        """One look at the clock. Returns True when it ended the session."""
+        if not self.idle_applies() or self.ended is not None or self.ended_reason:
+            return False
+        if self.outstanding():
+            self.last_activity = time.monotonic()
+            if self.idle_warned:
+                self.idle_warned = False
+                self.publish({"kind": "idle", "value": False})
+            return False
+        left = self.idle_left()
+        if left <= 0:
+            await self.end_for_idle()
+            return True
+        if left <= self.idle_warn_seconds and not self.idle_warned:
+            self.idle_warned = True
+            self.publish({"kind": "idle", "value": True, "ends_at": round(time.time() * 1000 + left * 1000),
+                          "minutes": IDLE_MINUTES})
+        return False
+
+    async def end_for_idle(self) -> None:
+        """End it as the home page's End does (that End is a SIGTERM, whose handler is closed + stop_agent): the agent
+        is stopped, the page does not linger, so the launcher returns and settles the billing permit as for any End."""
+        self.ended_reason = "idle"
+        await self.stop_agent()
+        # A moment for the page to receive the "ended" event before the server goes away with `closed`.
+        await asyncio.sleep(IDLE_CLOSE_DELAY)
+        self.closed.set()
+
+    async def _idle_watch(self) -> None:
+        try:
+            while True:
+                await asyncio.sleep(max(0.02, min(5.0, self.idle_seconds / 20)))
+                if await self.idle_tick():
+                    return
+        except asyncio.CancelledError:
+            pass
 
     def _time_search(self, event: Dict[str, Any]) -> None:
         """Record how long each step of a completed search took, from this bridge's own clock, for the
@@ -1126,6 +1218,9 @@ class Bridge:
         self.proc = proc
         self.last_agent = time.monotonic()
         self._watchdog = asyncio.ensure_future(self._watch())
+        self.last_activity = time.monotonic()
+        if self.idle_applies():
+            self._idler = asyncio.ensure_future(self._idle_watch())
         await self.open_with()                 # a reading session starts itself; a matter session does not
         buf = b""
         try:
@@ -1166,6 +1261,10 @@ class Bridge:
                 self._watchdog.cancel()
                 self._watchdog = None
         rc = await proc.wait()
+        # Not cancelled before: the idle end itself runs in that task and is what made the agent exit.
+        if self._idler is not None and self.ended_reason != "idle":
+            self._idler.cancel()
+        self._idler = None
         self.exit_code = rc
         self.busy = False
         self.stalled = False
@@ -1246,6 +1345,9 @@ class Bridge:
             # The page must not say "Session closed. Nothing was asked" over an assistant that crashed as it
             # started (23 Oct: Pi exited 127 three times and each page read as a quiet, healthy session).
             end["failed"] = failed
+        if self.ended_reason:
+            end["reason"] = self.ended_reason
+            end["idle_minutes"] = IDLE_MINUTES
         if self.dropped:
             # Names of event types only, never their content. A turn that ends in an event the page has no
             # word for is exactly the shape of the 17 Sep hang; this is the trail that names it next time.
@@ -1276,7 +1378,8 @@ class Bridge:
             return {"matter": bridge.matter, "date_bound": bridge.date_bound, "trust": bridge.summary,
                     "mode": bridge.mode, "intake_id": bridge.intake_id,
                     "disclosure": disclosure_info(bridge.workspace), "busy": bridge.busy, "ended": bridge.ended,
-                    "stalled": bridge.stalled, "search": bool(bridge.search_endpoint),
+                    "stalled": bridge.stalled, "search": bool(bridge.search_endpoint), "idle": bridge.idle_view(),
+                    "sid": bridge.session_id(),
                     "search_timing": bridge.search_stats(), "now": round(time.time() * 1000),
                     # Where this session came from, so a finished session is not a dead end. Only what the
                     # launcher was told; a session started from a terminal has none and the page shows no link.
@@ -1457,6 +1560,7 @@ class Bridge:
                 await bridge.send(answer)
             except RuntimeError as e:
                 return JSONResponse({"error": str(e)}, status_code=409)
+            bridge.touch()
             bridge.publish({"kind": "dialog_closed", "id": did,
                             "answer": "allowed" if answer.get("confirmed") else "declined" if pending["method"] == "confirm" else "answered"})
             return {"ok": True}
@@ -1492,6 +1596,7 @@ class Bridge:
             # would leave this page reporting a judgement the store never took — the page lying about a
             # human judgement, which is the one thing it must never do. Cheap, because the endpoint
             # already returns the whole state.
+            bridge.touch()                                      # marking is the person at work
             landed = ((state.get("marks") or {}).get(key) or {}).get("latest") or {}
             if not isinstance(state, dict) or landed.get("value") != value:
                 return JSONResponse(
@@ -1624,6 +1729,14 @@ class Bridge:
             except OSError as e:
                 return JSONResponse({"error": f"the terminal did not open: {e}"}, status_code=500)
             return {"ok": True, "terminal": Path(argv[0]).name, "agent": agent}
+
+        @app.post("/api/keep-open")
+        async def keep_open():
+            """"Keep it open" under the inactivity warning: counts as activity."""
+            if bridge.ended is not None:
+                return JSONResponse({"error": "the session has ended"}, status_code=409)
+            bridge.touch()
+            return {"ok": True, "idle": bridge.idle_view()}
 
         @app.post("/api/close")
         async def close_page():

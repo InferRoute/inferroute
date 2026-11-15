@@ -1187,11 +1187,17 @@ def launch(args: list[str], agent: str = "claude", *, probant: dict | None = Non
                     # its link said a moment ago.
                     console.print(f"{probant_web.AGENT_STOPPED_MARK} (exit code {rc}, "
                                   f"{page.bridge.turns} answer{'s' if page.bridge.turns != 1 else ''})")
+            if page is not None and page.bridge.ended_reason == "idle":
+                from . import probant_web
+                console.print(probant_web.IDLE_MARK)            # read by the home page (Launches._follow)
             if host_record is not None:
                 from . import pi_attested
                 ending: dict = {"exit_code": rc}
                 if page is not None:
                     ending.update(turns=page.bridge.turns, ended_by="person" if page.bridge.stop_requested else "itself")
+                    if page.bridge.ended_reason == "idle":
+                        from . import probant_web
+                        ending.update(ended_by="idle", idle_minutes=probant_web.IDLE_MINUTES)   # ended for inactivity
                 pi_attested.update_host_session_receipt(host_record, session.receipt)
                 pi_attested.end_host_session_record(host_record, **ending)
             if agent == "pi":

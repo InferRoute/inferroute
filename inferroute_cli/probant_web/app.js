@@ -232,6 +232,7 @@ function matterName(id) {
   const HOME_LINK = /^http:\/\/127\.0\.0\.1:\d{2,5}\/#k=[A-Za-z0-9_-]{20,}(&r=[A-Za-z0-9_%./-]*)?$/;
   let homeUrl = "";
   let matterId = "";
+  let sessionSid = "";               // this session's record id, for Continue once it has ended
   let readingSession = false;
   let nameSession = false;          // a name matter: trademark search on this computer, no patent search
   let intakeId = "";
@@ -2534,11 +2535,31 @@ function matterName(id) {
     bar.hidden = !bar.firstChild;
   }
 
+  // Nothing has happened for a while (probant_web.IDLE_MINUTES): the session ends in a few minutes unless the person
+  // says to keep it open. Ended, it can be continued from home, so this is a reminder, not an alarm.
+  function showIdle(on, endsAt) {
+    const box = $("idle");
+    clear(box);
+    box.hidden = !on || ended;
+    if (!on || ended) return;
+    const mins = Math.max(1, Math.round(((Number(endsAt) || 0) - serverNow()) / 60000)) || 5;
+    box.append(el("p", "", `This session ends in ${mins} minute${mins === 1 ? "" : "s"} unless you continue.`));
+    const keep = el("button", "primary", "Keep it open");
+    keep.type = "button";
+    keep.addEventListener("click", async () => {
+      keep.disabled = true;
+      try { await api("/api/keep-open", {}); showIdle(false); }
+      catch (e) { toast(e.message, "error"); keep.disabled = false; }
+    });
+    box.append(el("div", "row", keep));
+  }
+
   function showEnded(summary) {
     ended = true;
     busy = false;
     stalled = false;
     $("stalled").hidden = true;
+    $("idle").hidden = true;
     updateActivity();
     const box = $("ended");
     clear(box);
@@ -2556,6 +2577,17 @@ function matterName(id) {
       $("end").hidden = true;
       $("mark-steps").hidden = true;
       return;
+    }
+    if (summary.reason === "idle") {
+      // Ended for inactivity: one plain line, and Continue, which starts a new session from this one on the home page.
+      const n = Math.round(Number(summary.idle_minutes) || 30);
+      box.append(el("div", "", `This session ended after ${n} minute${n === 1 ? "" : "s"} with no activity. You can continue from it.`));
+      if (HOME_LINK.test(homeUrl) && sessionSid) {
+        const cont = el("button", "primary", "Continue");
+        cont.type = "button";
+        cont.addEventListener("click", () => goHome(`/continue/${encodeURIComponent(matterId)}/${encodeURIComponent(sessionSid)}`));
+        box.append(el("div", "row ended-actions", cont));
+      }
     }
     box.append(el("div", "", el("b", "", "Session closed. "),
       // Counts only, and what they mean (claims-v3, rc 0.9.125 D10): the old "plaintext that left … : 0 bytes"
@@ -2594,6 +2626,7 @@ function matterName(id) {
         if (!busy) reportTurnSettled();
         break;
       case "stall": showStalled(ev.value === true, ev.seconds); break;
+      case "idle": if (!replaying) showIdle(ev.value === true, ev.ends_at); break;
       case "conversation_kept": $("kept-note").hidden = false; break;
       case "assistant_start": assistantStart(); break;
       case "assistant_delta": assistantDelta(ev.text); break;
@@ -2814,6 +2847,7 @@ function matterName(id) {
     refreshDocuments();
     homeUrl = String(s.home || "");
     matterId = String(s.matter || "");
+    sessionSid = String(s.sid || "");
     if (HOME_LINK.test(homeUrl)) {
       const back = $("back");
       back.hidden = false;
@@ -2877,6 +2911,7 @@ function matterName(id) {
       renderMarkSteps();
     } catch (_) { /* no search in this session */ }
     renderMarkSteps();
+    if (s.idle && s.idle.warn) showIdle(true, s.idle.ends_at);
     if (s.ended) showEnded(s.ended);
     stream();
   }

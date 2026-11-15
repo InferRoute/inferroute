@@ -53,13 +53,13 @@ FIXED = {
                        "unit; if it happens again, write to support@inferroute.ai."),
     "permit_expired": "This session's Anteriora unit has expired. Start the session again to take a new unit.",
     "permit_used_up": ("This session's Anteriora unit is used up. Start a new session to take another unit, or "
-                       "buy units at inferroute.ai/anteriora."),
+                       "buy units at anteriora.inferroute.ai/account."),
     "permit_lane": "This session's Anteriora unit does not cover this model. Start the session again from Anteriora.",
     "permit_trial_paused": ("Free checks are paused for today on this account. Try again tomorrow, or buy units "
-                            "at inferroute.ai/anteriora."),
+                            "at anteriora.inferroute.ai/account."),
     "permit_wrong_product": ("This session's unit belongs to another product and cannot be used here. Start "
                              "the session again from Anteriora."),
-    "out_of_credits": "This account has no credit left. Add credit or buy units at inferroute.ai/anteriora.",
+    "out_of_credits": "This account has no credit left. Add credit or buy units at anteriora.inferroute.ai/account.",
     "key_invalid": "This key was not accepted. Sign in again, or check the key in your settings.",
     "key_not_allowed": "This key cannot use this service. Sign in with the right account and try again.",
     "rate_limited": "Too many requests on this account right now. Wait a minute and try again.",

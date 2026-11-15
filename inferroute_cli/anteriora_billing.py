@@ -60,8 +60,8 @@ class BillingError(Exception):
 # The site's listed refusal codes (v2 envelope); only these may carry a sentence the app shows as it is.
 SITE_CODES = frozenset({"units_none", "key_required", "permit_wrong_product", "permit_trial_paused",
                         "permit_invalid", "permit_expired", "permit_used_up", "permit_lane", "out_of_credits"})
-NO_UNITS_WORDS = ("You have no checks or searches left on this account. Buy more at inferroute.ai/anteriora, "
-                  "then start again.")
+NO_UNITS_WORDS = ("You have no checks or searches left on this account. Buy more at "
+                  "anteriora.inferroute.ai/account, then start again.")
 DEVICE_LIMIT_WORDS = ("This account is already used on its maximum number of computers. Write to "
                       "support@inferroute.ai to move it to this one.")
 

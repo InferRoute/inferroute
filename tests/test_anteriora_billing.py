@@ -3,6 +3,7 @@ covers a matter, not each session; a session that produced nothing gives the uni
 told so before anything opens; and nothing about the matter is sent to the account service."""
 import datetime as dt
 import json
+from pathlib import Path
 
 import pytest
 
@@ -166,7 +167,7 @@ def test_an_empty_account_or_a_full_device_list_is_said_in_the_apps_words(home, 
     msg = H.failure_message(["Opening Acme/gadget", f"  {said}"])
     assert msg.startswith(said) and msg != H.GENERIC_FAILURE
     if status == 402:
-        assert "inferroute.ai/anteriora" in msg
+        assert "anteriora.inferroute.ai/account" in msg and "inferroute.ai/anteriora" not in msg
     else:
         assert "support@inferroute.ai" in msg and "account page" not in msg
 
@@ -383,7 +384,7 @@ def test_a_reading_on_an_empty_account_is_said_in_plain_words(home, monkeypatch,
     assert S.main(["intake", str(home / "Probant" / ".intake" / meta["id"])]) != 0
     err = capsys.readouterr().err
     msg = H.failure_message([line.strip() for line in err.splitlines() if line.strip()])
-    assert msg.startswith(B.NO_UNITS_WORDS) and "inferroute.ai/anteriora" in msg
+    assert msg.startswith(B.NO_UNITS_WORDS) and "anteriora.inferroute.ai/account" in msg
 
 
 def test_a_matter_session_carries_its_permit_to_the_launch(home, service, monkeypatch):
@@ -543,3 +544,19 @@ def test_a_cluster_on_an_empty_account_stops_before_launching(home, service, mon
                         lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not launch")))
     with pytest.raises(S.ProbantError, match="No searches left"):
         S._cluster_round(d, "read", out={}, cwd=d)
+
+
+def test_every_buy_link_the_app_writes_goes_to_the_anteriora_front_door():
+    """23 Oct (e1f60a9, ported 15 Nov): units are bought at anteriora.inferroute.ai/account/buy, where the key is made
+    too. Every sentence of the app's own that says where to buy names the front door, never inferroute.ai/anteriora.
+    (A message the SERVICE writes is shown under its own rule, whatever page it names.)"""
+    from inferroute_local.confidential import billing_refusal as BR
+    from inferroute_cli import probant_home as H
+    ours = [B.NO_UNITS_WORDS, *BR.FIXED.values(), *BR.SEARCH_FIXED.values()]
+    buying = [w for w in ours if "buy" in w.lower()]
+    assert len(buying) >= 4
+    for w in buying:
+        assert "anteriora.inferroute.ai/account" in w and "inferroute.ai/anteriora" not in w, w
+        assert BR.plain_and_ours(w), w                # the same rule a server's sentence must pass
+    js = (Path(H.__file__).resolve().parent / "probant_web" / "home.js").read_text()
+    assert "inferroute.ai/anteriora" not in js

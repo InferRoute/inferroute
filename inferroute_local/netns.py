@@ -348,7 +348,7 @@ class NetnsSandbox:
         if not confinement.netns_bind_available():
             raise NetnsUnavailable(
                 "address-level confinement needs bubblewrap and unprivileged network namespaces; on "
-                "Ubuntu-family systems run scripts/install-confine-profile.sh once (sudo)")
+                "Ubuntu-family systems run `anteriora closed-box` once (it needs sudo)")
         self.ports = [int(p) for p in ports if p]
         if not self.ports:
             raise NetnsUnavailable("no proxy ports to relay — refusing to build a sandbox with no channel out")

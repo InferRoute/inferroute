@@ -816,6 +816,9 @@ def main(argv: list[str] | None = None) -> int:
     hm.add_argument("--no-browser", action="store_true", help="print the link instead of opening the browser")
     ss = sub.add_parser("setup-search", help="set up patent search on this computer from InferRoute's published files")
     ss.add_argument("--force", action="store_true", help="replace a search configuration Anteriora did not write")
+    cb = sub.add_parser("closed-box", help="Linux: the optional one-time step (needs sudo) that lets the assistant "
+                                           "work in a closed box; shows what it changes before doing anything")
+    cb.add_argument("--install", action="store_true", help="run the printed commands now, each through your own sudo")
     sa = sub.add_parser("setup-assistant", help="install the assistant program (Pi) and its Node runtime, "
                                                 "pinned, inside Anteriora's own folder (Linux; the installer runs it)")
     sa.add_argument("--force", action="store_true", help="install again even if it is already there (a repair)")
@@ -891,6 +894,9 @@ def main(argv: list[str] | None = None) -> int:
             print("  them — starting with whether anything can leave this computer unencrypted.")
             print("  Give it the folder and say: read CLIENT-AUDIT.md and do what it asks.\n")
             return 0
+        if a.cmd == "closed-box":
+            from . import closed_box_setup
+            return closed_box_setup.main(install=a.install)
         if a.cmd == "setup-assistant":
             from . import pi_runtime
             return pi_runtime.main_setup(force=a.force)

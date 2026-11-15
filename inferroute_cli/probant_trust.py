@@ -421,7 +421,7 @@ def computer_item(confinement: str, surface: str = "terminal") -> Dict[str, Any]
             "summary": "The assistant is only partly boxed.",
             "points": ["It can read other files here; the full box needs a one-time setup on this machine."],
             "more": ["Its network is limited by port number rather than by address, and file reads are not "
-                     "confined. Run scripts/install-confine-profile.sh once (it needs an administrator)."],
+                     "confined. Run `anteriora closed-box` once (it needs an administrator)."],
             "technical": technical}
 
 

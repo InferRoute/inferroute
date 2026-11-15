@@ -1025,7 +1025,7 @@ def confine_precheck() -> tuple[bool, str]:
                           "the filesystem built up from nothing — other files are absent, not merely unwritable")
         if linux and confinement.userns_restricted():
             return False, ("IR_ATTESTED_CONFINE=require, but address-level confinement needs the one-time "
-                           "AppArmor profile — run scripts/install-confine-profile.sh once (sudo), then retry. "
+                           "AppArmor profile — run `anteriora closed-box` once (it needs sudo), then retry. "
                            "Refusing to launch with only port-level confinement.")
         return False, ("IR_ATTESTED_CONFINE=require, but this platform cannot confine egress by address "
                        "(needs Linux with bubblewrap and unprivileged network namespaces). Refusing to launch.")

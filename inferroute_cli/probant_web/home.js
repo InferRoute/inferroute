@@ -1151,11 +1151,59 @@
   // .name-card-blocks when the names box ships (15 Nov design: two blocks, Trade marks first, both titled, never a
   // combined signal). Nothing stands in for it until then: an empty "Domains" box would read as "no domains found".
   const TM_REASON_COUNTS = [["same spelling", "same spelling"], ["sounds alike", "sound alike"]];
+
+  // ── links you choose to open (privacy P10, cleared 15 Nov) ──
+  // Built HERE from the register and the mark's number, never taken from a search result as a URL: the address
+  // carries the number only (no query, no candidate name, no tracking), so nothing of the founder's goes with it.
+  // "Look it up on the web" sends the mark's own text and nothing else. One click, one mark; never automatic, no
+  // prefetch; opened with no referrer and no opener. The first click of each kind shows the cleared wording and
+  // asks; it is also every link's tooltip. Privacy checks these strings and URLs in the build before release.
+  const REGISTER_NAMES = { US: "USPTO", FR: "INPI", EU: "EUIPO", WO: "WIPO", AU: "IP Australia" };
+  function registerUrl(reg, number) {
+    const n = String(number || "");
+    if (!/^[0-9]{1,12}$/.test(n)) return "";
+    if (reg === "US") return `https://tsdr.uspto.gov/#caseNumber=${n}&caseType=SERIAL_NO&searchType=statusSearch`;
+    if (reg === "EU") return `https://euipo.europa.eu/eSearch/#details/trademarks/${n.padStart(9, "0")}`;
+    if (reg === "FR") return `https://data.inpi.fr/marques/FR${n}`;
+    if (reg === "WO") return `https://www3.wipo.int/madrid/monitor/en/showData.jsp?ID=ROM.${n}`;
+    if (reg === "AU") return `https://search.ipaustralia.gov.au/trademarks/search/view/${n}`;
+    return "";
+  }
+  const registerWords = (reg) => `Opens this mark's page on the official register ${REGISTER_NAMES[reg]}. The register will see that this mark was looked at, from your internet address. Your own names are not sent.`;
+  const webWords = (mark) => `Opens a web search for "${mark}" in your browser. DuckDuckGo will see this search, as with any search you make. This is not sealed.`;
+  function openOutside(kind, url, words) {
+    const go = () => { window.open(url, "_blank", "noopener,noreferrer"); };
+    const seen = `anteriora-link-ok-${kind}`;
+    let ok = false;
+    try { ok = localStorage.getItem(seen) === "1"; } catch (e) { /* private mode: ask every time */ }
+    if (ok) { go(); return; }
+    dialog(kind === "web" ? "Look it up on the web" : "Open the register's page", [el("p", "", words)], [
+      button("Cancel", "", () => closeDialog()),
+      button("Open", "primary", () => { try { localStorage.setItem(seen, "1"); } catch (e) { /* ignore */ } closeDialog(); go(); })]);
+  }
+  function markLinks(h) {
+    const out = [];
+    const reg = registerUrl(h.register, h.number);
+    if (reg && REGISTER_NAMES[h.register]) {
+      const b = button(`${REGISTER_NAMES[h.register]} page`, "link", () => openOutside("register", reg, registerWords(h.register)));
+      b.title = registerWords(h.register);
+      out.push(b);
+    }
+    const text = String(h.text || "").trim();
+    if (text) {
+      const b = button("Look it up on the web", "link", () => openOutside("web", `https://duckduckgo.com/?q=${encodeURIComponent(text)}`, webWords(text)));
+      b.title = webWords(text);
+      out.push(b);
+    }
+    return out.length ? el("div", "mark-links", ...out) : null;
+  }
+
   function markLine(h) {
     const yours = (h.overlapping_classes || []).length ? ` · in your classes ${h.overlapping_classes.join(", ")}` : "";
     return el("div", "search-hit",
       el("div", "", el("b", "", h.text), ` — ${h.register} ${h.number}, ${h.status}, classes ${(h.classes || []).join(", ") || "none recorded"}${filingDate(h)}${yours}`),
       el("div", "sub", (h.reasons || []).join("; ")),
+      markLinks(h),
       // The same name filed again (another register or another filing) is listed here, not as its own row.
       ...((h.also || []).length ? [el("div", "sub", "Also filed as: " + h.also.map((a) =>
         `${a.register} ${a.number} (${a.status}, classes ${(a.classes || []).join(", ") || "none recorded"}${filingDate(a)})`).join("; "))] : []));

@@ -1309,3 +1309,20 @@ def test_the_matter_page_shows_each_marks_filing_date():
     js = (STATIC / "home.js").read_text()
     assert 'function filingDate(h) { return h && h.filed ? `, filing date ${h.filed}` : ""; }' in js
     assert js.count("${filingDate(h)}") >= 1 and js.count("${filingDate(a)}") >= 1
+
+
+def test_a_name_matter_shows_one_card_per_name_with_a_trade_marks_block_and_no_grade():
+    """15 Nov design review (approved by Henry): one card per searched name, in the order of the founder's notes, with
+    a titled "Trade marks" block; no light, no score, no grade word. The Domains block comes with the names box and
+    nothing stands in for it until then."""
+    js = (STATIC / "home.js").read_text()
+    fn = js[js.index("  // ── a name's card on a name matter's page ──"):js.index("  async function renderMatter(matterId) {")]
+    assert 'el("h4", "", "Trade marks")' in fn and 'el("div", "name-card-blocks", tm)' in fn
+    assert "Domains" not in fn.replace("a Domains block joins", "").replace('"Domains" block joins', "").replace('an empty "Domains" box', "")
+    for word in ("score", "light", "risk", "clear", "available", "safe"):
+        code = "\n".join(line.split("//")[0] for line in fn.splitlines())
+        assert word not in code.lower(), word
+    assert "${filingDate(h)}" in fn and "${filingDate(a)}" in fn
+    assert "Every search the assistant ran" not in js and 'p.append(el("h2", "section", "Results for each name"))' in js
+    css = (STATIC / "app.css").read_text()
+    assert ".name-card-blocks { display: grid;" in css

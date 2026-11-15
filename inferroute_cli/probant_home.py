@@ -1143,10 +1143,12 @@ class Home:
                 _client, _matter, rec = matter_of(id)
             except S.ProbantError as e:
                 return problem(str(e), 404)
-            from . import tm_search
+            from . import tm_report, tm_search
             searches = await asyncio.to_thread(tm_search.logged_searches, S.records_dir(_client, _matter))
             ws = Path(str(rec.get("workspace") or ""))
             path = ws / S.NAME_CHECK
+            # One card per name on the matter page, in the order of the founder's notes (tm_report.by_name).
+            names = tm_report.by_name(searches, _names_of(ws)) if searches else []
 
             def read(q: Path) -> Optional[Dict[str, Any]]:
                 try:
@@ -1159,8 +1161,8 @@ class Home:
             earlier = [r for r in (read(q) for q in S.earlier_name_checks(ws)[:10]) if r]
             now = read(path)
             if now is None:
-                return {"present": False, "file": str(path), "searches": searches, "earlier": earlier}
-            return {"present": True, **now, "searches": searches, "earlier": earlier}
+                return {"present": False, "file": str(path), "searches": searches, "names": names, "earlier": earlier}
+            return {"present": True, **now, "searches": searches, "names": names, "earlier": earlier}
 
         @app.get("/api/matter")
         async def matter_view(id: str = ""):

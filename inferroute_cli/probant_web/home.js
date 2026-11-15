@@ -1046,6 +1046,63 @@
   // design review), and it decides which mark is earlier. Worded as the assistant and the CLI word it.
   function filingDate(h) { return h && h.filed ? `, filing date ${h.filed}` : ""; }
 
+  // ── a name's card on a name matter's page ──
+  // The card holds labelled blocks side by side. Today there is one, "Trade marks"; a "Domains" block joins it in
+  // .name-card-blocks when the names box ships (15 Nov design: two blocks, Trade marks first, both titled, never a
+  // combined signal). Nothing stands in for it until then: an empty "Domains" box would read as "no domains found".
+  const TM_REASON_COUNTS = [["same spelling", "same spelling"], ["sounds alike", "sound alike"]];
+  function markLine(h) {
+    const yours = (h.overlapping_classes || []).length ? ` · in your classes ${h.overlapping_classes.join(", ")}` : "";
+    return el("div", "search-hit",
+      el("div", "", el("b", "", h.text), ` — ${h.register} ${h.number}, ${h.status}, classes ${(h.classes || []).join(", ") || "none recorded"}${filingDate(h)}${yours}`),
+      el("div", "sub", (h.reasons || []).join("; ")),
+      // The same name filed again (another register or another filing) is listed here, not as its own row.
+      ...((h.also || []).length ? [el("div", "sub", "Also filed as: " + h.also.map((a) =>
+        `${a.register} ${a.number} (${a.status}, classes ${(a.classes || []).join(", ") || "none recorded"}${filingDate(a)})`).join("; "))] : []));
+  }
+  function tmSearchBlock(sr) {
+    const hits = sr.hits || [];
+    const n = hits.length;
+    // Counts, not "40+ similar marks": the cap read as a verdict (UX review, 21 Oct). Since grouping a hit is a name
+    // and "more" counts names; "filings" counts every filing under them, so "6 close names" never stands for 53. An
+    // entry without "filings" predates grouping.
+    const total = n + (sr.more || 0);
+    const grouped = typeof sr.filings === "number";
+    const unit = grouped ? ["close name", "close names"] : ["close mark", "close marks"];
+    const filed = grouped && sr.filings > total ? ` (${sr.filings} filings)` : "";
+    const counts = [];
+    for (const [reason, said] of TM_REASON_COUNTS) {
+      const k = hits.filter((h) => (h.reasons || []).includes(reason)).length;
+      if (k) counts.push(`${k} ${said}`);
+    }
+    // Closest first, with the founder's classes raised but not first: past the listed marks there can be more in
+    // their classes, so with more marks the counts are of those listed.
+    if ((sr.classes || []).length) counts.push(`${hits.filter((h) => (h.overlapping_classes || []).length).length} in your classes`);
+    const head = !n ? "No close registered word marks found in this data."
+      : `${sr.more ? `${n} listed of ${total} ${unit[1]}` : plural(n, ...unit)}${filed}${counts.length ? ` · ${counts.join(" · ")}${sr.more ? " (of those listed)" : ""}` : ""}`;
+    const opt = (sr.also || []).length ? ` · also searched: ${sr.also.join(", ")} marks` : "";
+    const box = el("div", "tm-search",
+      el("p", "sub", `${(sr.classes || []).length ? `Classes ${sr.classes.join(", ")}` : "All classes"} · searched as “${sr.name}” · ${localTime(sr.at)}${opt}`),
+      el("p", "tm-counts", head));
+    if (n) {
+      const list = el("details", "search-log", el("summary", "", `All ${plural(n, ...unit)}${sr.more ? " listed" : ""}`), ...hits.map(markLine));
+      if (sr.more) list.append(el("p", "sub", `…and ${sr.more} more, less close.`));
+      box.append(list);
+    }
+    // A search that also covered Australian or Italian marks says what that costs and credits the data.
+    for (const note of [...(sr.cautions || []), ...(sr.attribution || [])]) box.append(el("p", "sub", note));
+    return box;
+  }
+  function nameCard(card) {
+    const searches = card.searches || [];
+    const tm = el("section", "name-block name-block-tm", el("h4", "", "Trade marks"),
+      ...(searches.length ? searches.map(tmSearchBlock) : [el("p", "sub", "Not searched in this matter yet.")]));
+    return el("div", "card name-card",
+      el("div", "name-card-head", el("h3", "", card.name),
+        card.noted ? null : el("span", "sub", "searched by the assistant; not in your notes")),
+      el("div", "name-card-blocks", tm));
+  }
+
   async function renderMatter(matterId) {
     const p = page();
     let m;
@@ -1162,44 +1219,16 @@
             renderReport(r.text)));
         }
       }
-      // Every search, as the search itself returned it on this computer: the marks below are not retyped by the
-      // assistant, so their numbers, statuses and classes can be relied on as the register data says them.
-      const searches = (rep && rep.searches) || [];
-      if (searches.length) {
-        p.append(el("h2", "section", "Every search the assistant ran"));
-        p.append(el("p", "sub", "Straight from the search on this computer, in the order they were run; each list is closest first, with the filings of one name (again, or in another register) grouped under it. If a name was searched again with the same classes, the latest search is shown."));
-        for (const sr of searches) {
-          const cls = (sr.classes || []).length ? `classes ${sr.classes.join(", ")}` : "all classes";
-          const n = (sr.hits || []).length;
-          const inYours = (sr.hits || []).filter((h) => (h.overlapping_classes || []).length).length;
-          // Counts, not "40+ similar marks" on every row: the cap read as a verdict (UX review, 21 Oct).
-          const total = n + (sr.more || 0);
-          // Closest first, with the founder's classes raised but not first: past the shown marks there can be more
-          // in their classes, so with more marks the count is of those shown.
-          const yours = (sr.classes || []).length ? ` · ${inYours} ${sr.more ? "of these " : ""}in your classes` : "";
-          // Since grouping a hit is a name and "more" counts names; "filings" counts every filing under them, each a
-          // registered mark, so "6 close marks" never stands for 53. An entry without "filings" predates grouping.
-          const grouped = typeof sr.filings === "number";
-          const unit = grouped ? ["close name", "close names"] : ["close mark", "close marks"];
-          const filed = grouped && sr.filings > total ? ` (${sr.filings} filings)` : "";
-          const what = !n ? "no close registered word marks found in this data"
-            : sr.more ? `${n} shown of ${total} ${unit[1]}${filed}${yours}` : `${plural(n, ...unit)}${filed}${yours}`;
-          const box = el("details", "search-log",
-            el("summary", "", el("b", "", `“${sr.name}”`), ` · ${cls} · ${what} · ${localTime(sr.at)}`));
-          for (const h of sr.hits || []) {
-            const yours = (h.overlapping_classes || []).length ? ` · in your classes ${h.overlapping_classes.join(", ")}` : "";
-            box.append(el("div", "search-hit",
-              el("div", "", el("b", "", h.text), ` — ${h.register} ${h.number}, ${h.status}, classes ${(h.classes || []).join(", ") || "none recorded"}${filingDate(h)}${yours}`),
-              el("div", "sub", (h.reasons || []).join("; ")),
-              // The same name filed again (another register or another filing) is listed here, not as its own row.
-              ...((h.also || []).length ? [el("div", "sub", "Also filed as: " + h.also.map((a) =>
-                `${a.register} ${a.number} (${a.status}, classes ${(a.classes || []).join(", ") || "none recorded"}${filingDate(a)})`).join("; "))] : [])));
-          }
-          if (sr.more) box.append(el("p", "sub", `…and ${sr.more} more, less close.`));
-          // A search that also covered Australian or Italian marks says what that costs and credits the data.
-          for (const note of [...(sr.cautions || []), ...(sr.attribution || [])]) box.append(el("p", "sub", note));
-          p.append(box);
-        }
+      // One card per name (design review, 15 Nov), replacing the flat list of every search. The marks are the search's
+      // own, as it returned them on this computer: not retyped by the assistant, so their numbers, statuses, classes
+      // and filing dates can be relied on as the register data says them. Words and counts only: no light, no score,
+      // no grade, and the names in the order of the founder's notes, never ranked (an order by marks found is a grade
+      // under another name).
+      const cards = (rep && rep.names) || [];
+      if (cards.length) {
+        p.append(el("h2", "section", "Results for each name"));
+        p.append(el("p", "sub", "Straight from the search on this computer. Each list is closest first, with the filings of one name (again, or in another register) grouped under it. If a name was searched again with the same classes, the latest search is shown."));
+        for (const card of cards) p.append(nameCard(card));
       }
     }
     p.append(el("h2", "section", "Sessions"));

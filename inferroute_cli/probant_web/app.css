@@ -854,6 +854,17 @@ button.link.small { font-size: 12px; color: var(--faint); margin: 2px 0 6px; }
 .search-log { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 14px; margin-bottom: 8px; }
 .search-log summary { cursor: pointer; }
 .search-hit { padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
+/* A name matter's card per name (15 Nov). The blocks sit side by side and stack on a narrow window, Trade marks first;
+   a Domains block joins .name-card-blocks with the names box. No colour here means good or bad. */
+.name-card { padding: 12px 16px 14px; margin-bottom: 12px; }
+.name-card-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.name-card-head h3 { margin: 0 0 8px; font-size: 18px; }
+.name-card-blocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+.name-block h4 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.tm-search + .tm-search { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 4px; }
+.tm-search p { margin: 4px 0; }
+.tm-counts { font-size: 14.5px; }
+.name-card .search-log { box-shadow: none; margin: 6px 0 0; }
 .report-text h3 { font-size: 17px; margin: 4px 0 10px; } .report-text h4 { font-size: 15px; margin: 16px 0 6px; }
 .report-text p { margin: 6px 0; } .report-text ul, .report-text ol { margin: 6px 0; padding-left: 22px; }
 .report-text li { margin: 3px 0; } .report-text hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }

@@ -150,6 +150,9 @@ def test_the_home_page_creates_a_name_matter_and_reports_the_index(home):
     from inferroute_cli import tm_search
     tm_search.log_search(S.records_dir("Acme", "brand"), {"name": "Zebrafy", "classes": ["9"], "hits": [], "more": 0})
     assert [x["name"] for x in c.get("/api/name-check?id=Acme/brand").json()["searches"]] == ["Zebrafy"]
+    # one card per name, from the notes ("Names: Zebrafy"), holding that name's searches (15 Nov)
+    cards = c.get("/api/name-check?id=Acme/brand").json()["names"]
+    assert [(x["name"], x["noted"], len(x["searches"])) for x in cards] == [("Zebrafy", True, 1)]
     # A second session keeps the first report: it is moved aside before the session starts, and both are shown.
     ws = S.workspace_path("Acme", "brand")
     kept = S.keep_earlier_name_check(ws)

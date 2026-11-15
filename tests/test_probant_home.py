@@ -1518,3 +1518,14 @@ def test_a_record_left_by_a_dead_server_starts_a_new_one(tmp_path, monkeypatch):
     assert H.running_home() is None
     H.running_file().write_text("not json")
     assert H.running_home() is None
+
+
+def test_the_no_key_page_promises_the_reopen_only_where_it_is_built():
+    """The second launch reopens the page on Linux only (0.9.142). In a Mac browser (the Mac app) the no-key heading
+    says to close the tab and open Anteriora again instead (lead, 15 Nov)."""
+    html = (STATIC / "home.html").read_text()
+    assert "<h1>Open Anteriora again; it opens its page for you.</h1>" in html
+    js = (STATIC / "home.js").read_text()
+    nokey = js[js.index("function showNoKey"):js.index("function showNoKey") + 800]
+    assert '/Mac/i.test(navigator.platform || navigator.userAgent || "")' in nokey
+    assert '"Close this tab and open Anteriora again."' in nokey

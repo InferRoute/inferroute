@@ -2571,6 +2571,12 @@
   }
 
   function showNoKey() {
+    // A second launch reopens the running page on Linux only (0.9.142). The page is served on 127.0.0.1, so the
+    // browser showing it runs on the same computer as Anteriora: a Mac browser means the Mac app, where the reopen
+    // is not built, and the heading must not promise it (lead, 15 Nov).
+    if (/Mac/i.test(navigator.platform || navigator.userAgent || "")) {
+      $("nokey").querySelector("h1").textContent = "Close this tab and open Anteriora again.";
+    }
     $("nokey").hidden = false;
     $("page").hidden = true;
     $("nav").hidden = true;

@@ -16,10 +16,13 @@
 #      download. Your system's Node and npm, if any, are not used or changed. (On a Mac the assistant runs inside
 #      the virtual machine, which carries its own.);
 #   5. sets up patent search from InferRoute's published, signed files (re-checked each time Anteriora starts);
-#   6. prints the next command.
+#   6. on Linux, adds Anteriora to your app menu (its icon is kept inside ~/anteriora);
+#   7. prints the next command.
 # It does not use sudo, edit your shell profile, or install anything outside ~/anteriora, ~/.local/bin (uv, and a
-# link named `anteriora`) and uv's own Python folder. To remove it all:
+# link named `anteriora`), uv's own Python folder and, on Linux, a menu entry in ~/.local/share/applications.
+# To remove it all:
 #   rm -rf ~/anteriora ~/Anteriora ~/.inferroute ~/.local/bin/anteriora
+#   rm -f ~/.local/share/applications/anteriora.desktop
 #
 # The fingerprints below are what make this script fetch exactly the files we released. What makes the
 # virtual machine trustworthy is separate: Anteriora itself refuses to start it unless its files carry
@@ -161,6 +164,15 @@ if [ -x "$TARGET/bin/anteriora" ] && mkdir -p "$LINK_DIR" 2>/dev/null; then
   fi
 fi
 
+# Linux: Anteriora in the app menu. `menu-entry` writes exactly ~/.local/share/applications/anteriora.desktop and
+# its icon inside $TARGET, both by absolute path (inferroute_cli/linux_menu.py). The Mac gets no launcher in this
+# release. If it fails, the install is still good: `anteriora` from a Terminal works the same.
+MENU=no
+if [ "$OS" = "Linux" ]; then
+  "$TARGET/bin/ir" probant menu-entry 2>&1 | sed 's/^ *//; s/^/  /' || true
+  if [ -f "$HOME/.local/share/applications/anteriora.desktop" ]; then MENU=yes; fi
+fi
+
 say ""
 say "Anteriora $VERSION is installed."
 say ""
@@ -170,9 +182,11 @@ say ""
 if [ "$LINKED" = "yes" ]; then
   say "  Start it:            anteriora          (in a new Terminal window; it will ask for your Anteriora key first: make one at anteriora.inferroute.ai/account/key)"
   say "                       If your Terminal says 'command not found', run $TARGET/bin/anteriora"
+  if [ "$MENU" = "yes" ]; then say "                       Or open Anteriora from your app menu."; fi
   say "  Your public key:     anteriora identity"
 else
   say "  Start it:            $TARGET/bin/anteriora   (it will ask for your Anteriora key first: make one at anteriora.inferroute.ai/account/key)"
+  if [ "$MENU" = "yes" ]; then say "                       Or open Anteriora from your app menu."; fi
   say "  Your public key:     $TARGET/bin/anteriora identity"
 fi
 say ""

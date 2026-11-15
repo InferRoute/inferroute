@@ -864,6 +864,8 @@ def main(argv: list[str] | None = None) -> int:
     sa = sub.add_parser("setup-assistant", help="install the assistant program (Pi) and its Node runtime, "
                                                 "pinned, inside Anteriora's own folder (Linux; the installer runs it)")
     sa.add_argument("--force", action="store_true", help="install again even if it is already there (a repair)")
+    sub.add_parser("menu-entry", help="Linux: put Anteriora in the app menu (writes ~/.local/share/applications/"
+                                      "anteriora.desktop and its icon inside the install folder; the installer runs it)")
     pf = sub.add_parser("proof", help="the technical detail behind the plain card: last session + a live search check")
     pf.add_argument("matter")
     ca = sub.add_parser("audit-client", help="a brief your OWN AI can use to audit this software itself, "
@@ -942,6 +944,9 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "setup-assistant":
             from . import pi_runtime
             return pi_runtime.main_setup(force=a.force)
+        if a.cmd == "menu-entry":
+            from . import linux_menu
+            return linux_menu.main()
         if a.cmd == "setup-search":
             from . import probant_search_setup
             return probant_search_setup.main_setup(force=a.force)

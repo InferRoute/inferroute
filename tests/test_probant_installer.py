@@ -72,6 +72,7 @@ def _run(tmp_path, base, home, extra_env=None):
         case "$1" in --version) echo ir 1.2.3; exit 0;; esac
         echo "$@" >> {tmp_path}/ir.calls
         case "$*" in *setup-assistant*) [ -n "${{IR_STUB_FAIL_ASSISTANT:-}}" ] && {{ echo "  could not download"; exit 1; }};; esac
+        case "$*" in *menu-entry*) [ -n "${{IR_STUB_MENU:-}}" ] && mkdir -p "$HOME/.local/share/applications" && : > "$HOME/.local/share/applications/anteriora.desktop";; esac
         exit 0
         """))
     uv.write_text(textwrap.dedent(f"""\
@@ -359,3 +360,38 @@ def test_probant_identity_prints_this_computer_inside_the_block_the_person_copie
     assert "this computer: " + P._this_computer() in block and platform.machine() in block
     assert '"mlkem_pub"' in block                                                       # the card is still in the same block
 
+
+
+def test_on_linux_the_installer_adds_the_menu_entry_and_the_removal_line_covers_it(tmp_path):
+    """0.9.142: the menu entry is written by the installed program (`probant menu-entry`, inferroute_cli/linux_menu.py)
+    in the Linux branch; the header names the one file it adds outside ~/anteriora and how to remove it."""
+    if sys.platform != "linux":
+        pytest.skip("Linux branch")
+    site = tmp_path / "site"
+    site.mkdir()
+    wheels(site)
+    done = _run(tmp_path, site, tmp_path / "t")
+    assert done.returncode == 0, done.stderr
+    assert "probant menu-entry" in (tmp_path / "ir.calls").read_text()
+    text = (site.parent / "install.sh").read_text()
+    assert "#   rm -f ~/.local/share/applications/anteriora.desktop\n" in text
+    assert "a menu entry in ~/.local/share/applications" in text and "uv's own Python folder" in text
+    # The stand-in `ir` writes no entry, so the closing lines do not point at a menu that is not there.
+    assert "app menu" not in done.stdout
+
+
+def test_the_mac_branch_writes_no_menu_entry():
+    text = (REPO / "scripts/install_anteriora.sh.in").read_text()
+    block = text[text.index("probant menu-entry") - 200:text.index("probant menu-entry")]
+    assert 'if [ "$OS" = "Linux" ]; then' in block
+
+
+def test_when_the_entry_was_written_the_closing_lines_say_so(tmp_path):
+    if sys.platform != "linux":
+        pytest.skip("Linux branch")
+    site = tmp_path / "site"
+    site.mkdir()
+    wheels(site)
+    done = _run(tmp_path, site, tmp_path / "t", {"IR_STUB_MENU": "1"})
+    assert done.returncode == 0, done.stderr
+    assert "Or open Anteriora from your app menu." in done.stdout

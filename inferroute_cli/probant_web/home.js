@@ -53,9 +53,10 @@
   // they choose which repositories the Anteriora App may read. Opened from the click itself, so the browser
   // allows the new tab (a server opening a browser reaches nobody on another screen — Henry, 20 Oct).
   const GITHUB_PAGES = new Set(["https://github.com/login/device", "https://github.com/apps/anteriora/installations/new"]);
-  // And InferRoute's terms of sale and privacy pages, for the footer (22 Oct, before the first paid pilot). Fixed
-  // here the same way; they open in one named tab of their own.
-  const SITE_PAGES = new Set(["https://inferroute.ai/terms", "https://inferroute.ai/privacy"]);
+  // And InferRoute's terms of sale and privacy pages, for the footer (22 Oct, before the first paid pilot), and the
+  // Anteriora front door's page where units are bought (the units line, 22 Oct; front door since 23 Oct). Fixed here
+  // the same way; they open in one named tab of their own.
+  const SITE_PAGES = new Set(["https://inferroute.ai/terms", "https://inferroute.ai/privacy", "https://anteriora.inferroute.ai/account/buy"]);
   function openLocal(url) {
     const github = GITHUB_PAGES.has(url), site = SITE_PAGES.has(url);
     if (!github && !site && !SESSION_LINK.test(url) && !RECORD_LINK.test(url)) { toast("That link was not made by this computer, so it wasn't opened.", "error"); return; }
@@ -90,6 +91,69 @@
       clearTimeout(t.timer);
       if (t.error) t.timer = setTimeout(t.drop, 3000); else t.drop();
     }
+  }
+
+  // ── Anteriora units: what the account has left, one line under the top bar ──
+  // Asked of this computer's server (which asks the account service at most once a minute). Shown only when
+  // billing is on; "off" or no answer shows nothing. Never awaited by a page render: the line fills in when the
+  // answer comes. The same answer lets a session start say "no searches left" before anything starts; the
+  // server's own refusal (the account service's 402) stays the backstop.
+  let units = null, unitsAsked = null;
+  const unitsOn = (u) => !!u && u.billing === "units";
+  function refreshUnits() {
+    unitsAsked = api("/api/units").then((u) => { units = u; paintUnits(); return u; }).catch(() => null);
+    return unitsAsked;
+  }
+  function unitsText(u) {
+    const n = (b) => Number((b || {}).left) || 0;
+    const parts = [`Units: ${plural(n(u.search), "search", "searches")} · ${plural(n(u.name_check), "name check", "name checks")}`];
+    const plan = [];
+    if (u.search && u.search.plan_left != null) plan.push(plural(Number(u.search.plan_left) || 0, "search", "searches"));
+    if (u.name_check && u.name_check.plan_left != null) plan.push(plural(Number(u.name_check.plan_left) || 0, "name check", "name checks"));
+    if (plan.length) parts.push(`Plan: ${plan.join(", ")} left`);
+    return parts.join(" · ");
+  }
+  function paintUnits() {
+    const box = $("units");
+    clear(box);
+    box.hidden = !unitsOn(units) || !$("nokey").hidden;
+    if (box.hidden) return;
+    box.append(el("span", "", unitsText(units)), " · ", button("Buy units", "link", () => openLocal("https://anteriora.inferroute.ai/account/buy")));
+  }
+  const NO_UNITS = {
+    search: "You have no searches left. Buy units at anteriora.inferroute.ai/account, then start again.",
+    name_check: "You have no name checks left. Buy units at anteriora.inferroute.ai/account, then start again.",
+  };
+  // Whether a session that takes `unit` may start. `covered`: the matter's permit still covers it (true), it does
+  // not (false), or this page does not know (undefined). With nothing left: a matter known to need a unit is
+  // stopped, with the message shown by `show`; one that may still be covered starts, with a warning, and the
+  // server refuses it if it is not. Billing off, or no answer about it: always starts.
+  async function unitsAllow(unit, covered, show) {
+    if (covered === true) return true;
+    let u = units;
+    if (!u && unitsAsked) u = await Promise.race([unitsAsked, new Promise((r) => setTimeout(() => r(null), 1500))]);
+    if (!unitsOn(u)) return true;
+    const b = u[unit] || {};
+    if ((Number(b.left) || 0) > 0 || (Number(b.plan_left) || 0) > 0) return true;
+    if (covered === undefined) {
+      toast(`${NO_UNITS[unit].split(".")[0]}. A matter searched in the last 30 days needs none; otherwise buy units at anteriora.inferroute.ai/account.`, "info");
+      return true;
+    }
+    show(NO_UNITS[unit]);
+    return false;
+  }
+  // The message shown in place of starting, next to what was pressed, with the way to buy.
+  function noUnitsNote(text) {
+    return el("div", "units-block", el("span", "", `${text} `), button("Buy units", "link", () => openLocal("https://anteriora.inferroute.ai/account/buy")));
+  }
+  function showNoUnitsAt(anchor) {
+    return (text) => {
+      if (!anchor) { toast(text, "error"); return; }
+      const host = anchor.closest(".row, .matter-foot") || anchor;
+      const old = host.parentNode && host.parentNode.querySelector(":scope > .units-block");
+      if (old) old.remove();
+      host.after(noUnitsNote(text));
+    };
   }
 
   const localTime = (iso) => {
@@ -377,6 +441,9 @@
         text.value = nf.value();
       }
       if (!validation.validate()) return;
+      // A name check starts as soon as the matter is made, so with no name checks left say so HERE, before
+      // anything is created; the dialog keeps what was typed for after the purchase.
+      if (kind.value === "name" && !(await unitsAllow("name_check", false, (t) => { err.textContent = ""; err.append(noUnitsNote(t)); }))) return;
       create.disabled = true;
       try {
         const r = await api("/api/matters", { client: client.value, matter: matter.value, kind: kind.value,
@@ -663,7 +730,11 @@
     } catch (_) { return null; }
   }
 
-  async function startSession(matterId, onChange, kind) {
+  // `info`: what this page knows of the matter (whether its permit still covers a session) and the element pressed,
+  // next to which a "no units left" message goes. Without it (or without `kind`) the server decides alone.
+  async function startSession(matterId, onChange, kind, info) {
+    const i = info || {};
+    if (!(await unitsAllow(kind === "name" ? "name_check" : "search", kind ? i.covered : undefined, showNoUnitsAt(i.at)))) return;
     // A prior-art session with the search machine offline: say so first, and let the person choose (0.9.124 test:
     // it started as usual and the outage surfaced as failed searches). A name check never uses it.
     const off = kind && kind !== "name" ? await searchOfflineNow() : null;
@@ -909,7 +980,7 @@
       : starting ? button("Starting…", "primary start-session", (ev) => { ev.stopPropagation(); open(); })
       : button(m.needs_review ? "Review draft" : m.kind === "name" ? "Check the names" : "Start a session", "primary start-session", (ev) => {
       ev.stopPropagation();
-      if (m.needs_review) open(); else startSession(m.id, open, m.kind || "invention");
+      if (m.needs_review) open(); else startSession(m.id, open, m.kind || "invention", { covered: m.unit_covered, at: ev.currentTarget });
     });
     // What KIND of work each card is, at a glance (Henry, 22 Oct: name checks and patent matters looked the same).
     const kindKey = m.needs_review ? "draft" : m.kind === "name" ? "name" : "invention";
@@ -1196,7 +1267,8 @@
         : runState === "starting" ? button("Starting…", "primary", () => {})
         // A failed start is answered by the box below (Try again), not by a second start button.
         : runState === "failed" ? null
-        : button(isName ? "Check the names" : "Start a session", "primary", () => startSession(m.id, refresh, isName ? "name" : "invention")),
+        : button(isName ? "Check the names" : "Start a session", "primary",
+          (ev) => startSession(m.id, refresh, isName ? "name" : "invention", { covered: m.unit_covered, at: ev.currentTarget })),
       button(isName ? "Edit names and product" : words ? "Edit disclosure" : "Write the disclosure", "ghost", () => editDisclosureDialog(m.id, refresh, isName)),
       button("Export the record", "ghost", async (ev) => {
         const b = ev.currentTarget;
@@ -1415,8 +1487,8 @@
     // Continue: a finished session cannot be resumed (a stored transcript is never reopened in attested mode), so this
     // starts a NEW session that begins from this one: its conversation, searches and marks are put in the matter's
     // folder for the assistant to read. One session at a time per matter.
-    let running = null, isName = false;
-    try { const mm = await api(`/api/matter?id=${enc(matterId)}`); running = mm.running; isName = mm.kind === "name"; }
+    let running = null, isName = false, covered;
+    try { const mm = await api(`/api/matter?id=${enc(matterId)}`); running = mm.running; isName = mm.kind === "name"; covered = mm.unit_covered; }
     catch (_) { running = null; }
     const next = el("div", "row actions");
     if (running && running.state === "ready") {
@@ -1427,10 +1499,12 @@
     } else if (isName) {
       // A name session keeps no conversation to continue from; what a founder wants next is a new check, which
       // writes its own report and keeps this one under "Earlier reports".
-      next.append(button("Check the names again", "primary", () => startSession(matterId, () => { location.hash = `#/matter/${enc(matterId)}`; })),
+      next.append(button("Check the names again", "primary", (ev) => startSession(matterId, () => { location.hash = `#/matter/${enc(matterId)}`; },
+          "name", { covered, at: ev.currentTarget })),
         el("span", "sub", "Starts a new check of the names in your notes. The report it writes is shown on the matter page; this session's report is kept there too."));
     } else {
-      next.append(button("Continue from this session", "primary", async () => {
+      next.append(button("Continue from this session", "primary", async (ev) => {
+        if (!(await unitsAllow("search", covered, showNoUnitsAt(ev.currentTarget)))) return;
         try { await api("/api/sessions", { id: matterId, continue_from: sid }); location.hash = `#/matter/${enc(matterId)}`; }
         catch (e) { toast(e.message, "error"); }
       }), el("span", "sub", "Starts a new session that begins from this one: its conversation, searches and marks are put in the matter's folder for the assistant to read. You edit the first message before anything is sent."));
@@ -1634,6 +1708,8 @@
         err.textContent = "This document is too long (maximum 4 million characters). Split it or paste the relevant section.";
         text.setAttribute("aria-invalid", "true"); text.focus(); return;
       }
+      // A reading takes a search unit of its own (no matter, so nothing covers it already).
+      if (!(await unitsAllow("search", false, (t) => { err.textContent = ""; err.append(noUnitsNote(t)); }))) return;
       go.disabled = true;
       go.textContent = "Staging…";
       try {
@@ -1896,6 +1972,8 @@
           seen = r.commit;
           go.textContent = "Read these files";
         } else {
+          // Reading the files takes a search unit; the preview above takes none.
+          if (!(await unitsAllow("search", false, (t) => { err.textContent = ""; err.append(noUnitsNote(t)); }))) { go.disabled = false; return; }
           go.textContent = "Staging…";
           const r = await api("/api/intake/repo", { ...req, confirm: true, commit_seen: seen });
           closeDialog();
@@ -2389,6 +2467,7 @@
     const here = parts[0] === "help" ? "#/help" : parts[0] === "sharing" ? "#/sharing" : "#/";
     for (const b of document.querySelectorAll("#nav button")) b.classList.toggle("active", b.dataset.route === here);
     legalFooter().hidden = !(parts[0] === "" || parts[0] === "help");
+    refreshUnits();                                     // not awaited: the page never waits on the account service
     // A matter id ("client/matter") travels encoded as ONE segment: #/matter/Acme%2Fcooling.
     if (parts[0] === "matter" && parts[1]) return renderMatter(parts[1]);
     if (parts[0] === "session" && parts[1] && parts[2]) return renderSession(parts[1], parts[2]);

@@ -194,6 +194,18 @@ def _balance_within(seconds: float) -> Dict[str, Any]:
     raise box.get("err") or BillingError("the account service did not answer in time")
 
 
+def balance(seconds: float = BALANCE_FIRST_TIMEOUT) -> Dict[str, Any]:
+    """The account service's whole balance answer (GET /api/anteriora/balance, through _balance_within), for the home
+    page's units line. Raises BillingError when there is no answer in time. The answer also says whether billing is
+    on, so it refreshes enabled()'s kept answer (here and on disk): it is the same question."""
+    global _answer
+    doc = _balance_within(seconds)
+    on = isinstance(doc, dict) and doc.get("billing") == "units"
+    _answer = (time.monotonic(), on)
+    _remember(on)
+    return doc if isinstance(doc, dict) else {}
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k):              # the key never follows a redirect: a 3xx is an error here
         return None

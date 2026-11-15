@@ -403,9 +403,82 @@ def list_exports(client: str, matter: str) -> List[Dict[str, Any]]:
     return out
 
 
+# ── Anteriora units: what the account has left, for one line at the top of the page ──
+UNITS_TTL = 60.0                    # seconds the balance is kept; the page asks on every view
+UNITS_TIMEOUT = 5.0                 # the most one ask may take; the page never waits on it
+LIVE_PLAN = ("active", "trialing")  # a subscription in any other state gives no allowance (the site's reserve rule)
+
+
+def _utc_now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def units_view() -> Dict[str, Any]:
+    """The account's units in the shape the page shows: {billing, search: {left, plan_left}, name_check: {...},
+    checked_at}. Read from the account service's GET /api/anteriora/balance, the same fields the account page
+    (anteriora.inferroute.ai/account) shows:
+
+      * `left` is `balances[unit]`, the units bought and not yet used ("12 searches to use" there);
+      * `plan_left` is `subscription.allowance[unit] - subscription.used[unit]` (the allowance is already multiplied
+        by the seats in the answer; "1 of 15 searches used this period" there), and None when there is no live
+        (active or trialing) subscription or its plan has no allowance for that unit: the site takes a unit from a
+        plan only while it is live.
+
+    Never raises: no answer is {billing: "unknown"}, and the page then shows nothing (a session start still refuses
+    with the service's own words)."""
+    from . import anteriora_billing as B
+    override = os.environ.get("IR_ANTERIORA_BILLING")
+    if override == "0":
+        return {"billing": "off", "checked_at": _utc_now()}
+    try:
+        got = B.balance(UNITS_TIMEOUT)
+    except Exception:                                  # noqa: BLE001 — offline, no key, an older service
+        return {"billing": "unknown"}
+    if not (override == "1" or got.get("billing") == "units"):
+        return {"billing": "off", "checked_at": _utc_now()}
+
+    def count(x: Any) -> int:
+        try:
+            return max(0, int(x))
+        except (TypeError, ValueError):
+            return 0
+    balances = got.get("balances") if isinstance(got.get("balances"), dict) else {}
+    sub = got.get("subscription") if isinstance(got.get("subscription"), dict) else None
+    live = bool(sub) and str(sub.get("status") or "") in LIVE_PLAN
+    allowance = sub.get("allowance") if live and isinstance(sub.get("allowance"), dict) else {}
+    used = sub.get("used") if live and isinstance(sub.get("used"), dict) else {}
+    out: Dict[str, Any] = {"billing": "units", "checked_at": _utc_now()}
+    for unit in ("search", "name_check"):
+        cap = count(allowance.get(unit))
+        out[unit] = {"left": count(balances.get(unit)),
+                     "plan_left": max(0, cap - count(used.get(unit))) if cap else None}
+    return out
+
+
+def unit_covered(rec: Dict[str, Any], account: Optional[str] = None) -> bool:
+    """Whether the matter's permit still covers a new session, so starting one takes no unit: the same test
+    anteriora_billing.before_session makes (a live permit, not marked used up, taken under this key's account).
+    Read from the matter record alone (no network), so the page can tell a matter that needs a unit from one that
+    does not. `account`: the key's account tag, when the caller already has it."""
+    from . import anteriora_billing as B
+    try:
+        held = B.current_permit(rec)
+        if held is None or held.get("used_up"):
+            return False
+        tag = B._account_tag() if account is None else account
+        return held.get("account", tag) == tag
+    except Exception:                                  # noqa: BLE001 — a malformed permit covers nothing
+        return False
+
+
 def list_matters() -> List[Dict[str, Any]]:
     out = []
     root = S.matters_dir()
+    from . import anteriora_billing as B
+    try:
+        account = B._account_tag()
+    except Exception:                                  # noqa: BLE001
+        account = ""
     for cdir in (sorted(root.iterdir()) if root.is_dir() else []):
         if not cdir.is_dir():
             continue
@@ -425,6 +498,7 @@ def list_matters() -> List[Dict[str, Any]]:
                         "sessions": len(sessions), "searches": sum(s["searches"] for s in sessions),
                         "marks": len(marks), "last_activity": sessions[0]["started_at"] if sessions else rec.get("created_at"),
                         "disclosure_words": disclosure_info(ws)["disclosure_words"] if ws.is_dir() else 0,
+                        "unit_covered": unit_covered(rec, account),
                         **({"names": _names_of(ws), "report_at": _report_at(ws)} if rec.get("kind") == "name" else {})})
     out.sort(key=lambda m: str(m.get("last_activity") or ""), reverse=True)
     return out
@@ -974,6 +1048,7 @@ class Home:
         self.token = secrets.token_urlsafe(32)
         self.port = 0
         self.launches = Launches()
+        self.units: Optional[tuple] = None          # (monotonic time, units_view()), kept UNITS_TTL seconds
 
     @property
     def url(self) -> str:
@@ -1041,6 +1116,23 @@ class Home:
             return {"matters": matters, "recent": recent[:12], "running": running, "update_waiting": files.stale(),
                     "key": key_status()}
 
+        units_lock = asyncio.Lock()
+
+        @app.get("/api/units")
+        async def units():
+            """What the account has left, for the line at the top of the page. Asked of the account service at
+            most once a minute; an answer that does not come is {billing: "unknown"}, never an error."""
+            async with units_lock:
+                held = home.units
+                if held is not None and time.monotonic() - held[0] < UNITS_TTL:
+                    return held[1]
+                try:
+                    view = await asyncio.to_thread(units_view)
+                except Exception:                      # noqa: BLE001 — the page must never fail on this
+                    view = {"billing": "unknown"}
+                home.units = (time.monotonic(), view)
+                return view
+
         @app.get("/api/key")
         async def key_view():
             return key_status()
@@ -1061,6 +1153,7 @@ class Home:
             if status != "ok":
                 return problem("Could not reach InferRoute to check the key, so it was not saved. Check the connection and try again.", 502)
             await asyncio.to_thread(config.save, given, config.load().api_url)
+            home.units = None                          # another key may be another account
             return {"ok": True, **key_status()}
 
         @app.post("/api/matters")
@@ -1220,6 +1313,7 @@ class Home:
                     "kind": rec.get("kind") or "invention",
                     "needs_review": bool(rec.get("needs_review")), "intake_origin": rec.get("intake_origin"),
                     "pre_filing_default": bool(rec.get("pre_filing_default")), "created_at": rec.get("created_at"),
+                    "unit_covered": unit_covered(rec),
                     "disclosure": disclosure_info(ws) if ws.is_dir() else {"folder": str(ws), "files": [], "disclosure_words": 0},
                     "sessions": list_sessions(client, matter), "exports": exports, "marks": matter_marks(client, matter),
                     "running": home.launches.view(running) if running else None}

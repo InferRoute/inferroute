@@ -104,7 +104,9 @@ def test_no_route_beyond_what_the_page_needs(home):
                      "/api/search-start",
                      # the InferRoute key: whether one is held, and taking one from the page (3 Oct), so a
                      # computer without one is asked FIRST instead of failing at the first session
-                     "/api/key"}
+                     "/api/key",
+                     # what the account has left in Anteriora units, for one line at the top (22 Oct, ported 15 Nov)
+                     "/api/units"}
 
 
 # ── matters ──
@@ -279,7 +281,8 @@ def test_the_session_page_keeps_its_conversation_privately(tmp_path):
 
 def test_the_home_page_builds_text_only_and_opens_only_links_this_computer_made():
     """Besides this computer's own links, only pages fixed in the code: two GitHub pages (20 Oct), and
-    InferRoute's terms of sale and privacy pages for the footer (22 Oct, before the first paid pilot)."""
+    InferRoute's terms of sale and privacy pages for the footer (22 Oct, before the first paid pilot), and the
+    Anteriora front door's page where units are bought, for the units line (22 Oct, ported 15 Nov)."""
     js = (STATIC / "home.js").read_text()
     code = re.sub(r"//[^\n]*", "", js)
     for forbidden in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function",
@@ -295,11 +298,13 @@ def test_the_home_page_builds_text_only_and_opens_only_links_this_computer_made(
     assert sorted(re.findall(r'"([^"]+)"', pages)) == ["https://github.com/apps/anteriora/installations/new",
                                                         "https://github.com/login/device"]
     site = re.search(r"SITE_PAGES = new Set\(\[([^\]]*)\]\)", js).group(1)
-    assert sorted(re.findall(r'"([^"]+)"', site)) == ["https://inferroute.ai/privacy", "https://inferroute.ai/terms"]
+    assert sorted(re.findall(r'"([^"]+)"', site)) == ["https://anteriora.inferroute.ai/account/buy",
+                                                       "https://inferroute.ai/privacy", "https://inferroute.ai/terms"]
     assert "SITE_PAGES.has(url)" in opener
     # Every fixed address the page passes to openLocal is one of those.
     fixed = set(re.findall(r'openLocal\("([^"]+)"\)', code))
-    assert fixed <= {"https://inferroute.ai/privacy", "https://inferroute.ai/terms"}, fixed
+    assert fixed <= {"https://anteriora.inferroute.ai/account/buy", "https://inferroute.ai/privacy",
+                     "https://inferroute.ai/terms"}, fixed
 
 
 def test_the_matters_page_and_help_carry_terms_privacy_and_support():
@@ -1194,13 +1199,13 @@ def test_the_home_page_says_an_offline_search_machine_is_offline_calmly():
 def test_a_patent_session_asks_before_starting_while_search_is_offline():
     """The Home page asks before a prior-art session starts with search offline, and only for a patent matter."""
     src = (Path(__file__).resolve().parent.parent / "inferroute_cli" / "probant_web" / "home.js").read_text()
-    fn = src[src.index("  async function startSession(matterId, onChange, kind) {"):src.index('await api("/api/sessions", { id: matterId })', src.index("  async function startSession("))]
+    fn = src[src.index("  async function startSession(matterId, onChange, kind, info) {"):src.index('await api("/api/sessions", { id: matterId })', src.index("  async function startSession("))]
     assert 'kind && kind !== "name" ? await searchOfflineNow() : null' in fn and "Patent search is offline right now" in fn
     # 0.9.129: a machine that starts on request is asked for (unless already starting), and the session opens at once
     assert 'if (off && off.startable)' in fn and 'api("/api/search-start", {})' in fn
     assert '} else if (off && !(await confirmBox("Patent search is offline right now"' in fn
-    assert 'startSession(m.id, open, m.kind || "invention")' in src
-    assert 'startSession(m.id, refresh, isName ? "name" : "invention")' in src
+    assert 'startSession(m.id, open, m.kind || "invention", {' in src
+    assert 'startSession(m.id, refresh, isName ? "name" : "invention", {' in src
 
 
 def test_opening_a_matter_starts_at_the_top_of_its_page():

@@ -38,7 +38,13 @@ notes. Save only what they told you, in their words; never your own guesses.
    using the reasons the tool gives (same spelling, sounds alike, spelled closely,
    contains the name, shares a word, a word spelled closely, a word that starts the same).
    Marks in the founder's classes matter most. Marks outside them are worth a short
-   mention only when they are the same or nearly the same word.
+   mention only when they are the same or nearly the same word. A shared class
+   number is not enough on its own: a class covers very different goods (class 9 holds
+   both software and eyeglasses). When a mark's result lists its goods and services,
+   compare them with what the founder's product is and say plainly whether they are
+   related; when they are not, say so rather than calling the mark close in the
+   founder's class. When no goods are listed, say the class matches and that its goods
+   were not available to compare.
 4. If asked to propose names, propose a few candidates that fit the product, search
    every one, and show what each search found next to it. Never present a name as
    free: present what the search found.

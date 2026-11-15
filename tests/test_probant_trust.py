@@ -377,3 +377,17 @@ def test_the_search_card_puts_the_update_advice_first_and_still_refuses():
                           "refusal": "plaintext-handling contract is present: missing or unrecognized plaintext-handling contract; refusing to seal"})
     assert item["state"] == T.FAIL and item["summary"] == "Could not be verified, so no search will be sent."
     assert item["points"][0] == T.TOO_OLD_WORDS and "refusing to seal" in item["points"][1]
+
+
+def test_the_help_page_and_the_export_never_claim_the_closed_box_unconditionally():
+    """anteriora-privacy 15 Nov: a default Ubuntu 24.04 install has no AppArmor profile and gets PORT-level
+    confinement. The help page said "closed box: no internet" to everyone, and the export coloured a port-level
+    label green."""
+    from pathlib import Path
+    from inferroute_cli import probant_trust as T
+    root = Path(T.__file__).parent
+    js = (root / "probant_web" / "home.js").read_text()
+    assert "The assistant works in a closed box: no internet, and no files beyond the matter's folder." not in js
+    assert "The panel says which kind on this computer" in js
+    exp = (root / "probant_export.py").read_text()
+    assert 'else "ok" if probant_trust.closed_box(str(conf)) else "warn"' in exp

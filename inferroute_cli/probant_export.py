@@ -739,7 +739,10 @@ def build_bundle(client: str, matter: str) -> Dict[str, Any]:
         if not conf:
             conf, conf_cls = "confinement not recorded", "warn"
         else:
-            conf_cls = "bad" if "unconfined" in str(conf) else "ok"
+            # Green only for the closed box (anteriora-privacy, 15 Nov): a port-level label is a real but partial
+            # fence and was shown green in this table while the trust card said "partly boxed".
+            conf_cls = ("bad" if "unconfined" in str(conf)
+                        else "ok" if probant_trust.closed_box(str(conf)) else "warn")
         model = r.get("model_lane") or {}
         contract = r.get("contract") or {}
         A(f"<h3>Session <span class=mono>{_e(s['session_id'])}</span></h3><table>")

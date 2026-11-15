@@ -1551,7 +1551,7 @@
       sec("2. Start a session",
         para("Start a session from the matter, then open it. Before any text is sent, this computer checks the sealed machine that runs the AI assistant, and for inventions the sealed patent search machine, then seals your text on this computer to them."),
         list("The panel on the right says what was checked, in plain words, with the technical detail one click away. If a check fails, nothing is sent to that machine.",
-          "The assistant works in a closed box: no internet, and no files beyond the matter's folder.",
+          "The assistant works in a box. The panel says which kind on this computer: a closed box (no internet, no files beyond the matter's folder), or only partly boxed, with the one-time step that completes it.",
           "The AI can be slow: a survey or a name check usually takes 5 to 15 minutes. You can leave the tab open and come back.")),
       sec("3. Prior-art survey",
         list("Ask for a prior-art survey, or for something more specific: one feature on its own, documents like one it found, or more results.",

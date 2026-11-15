@@ -347,3 +347,33 @@ def test_the_card_summaries_say_the_check_ran_locally():
     for s in (signed, plain):
         for key in ("ai", "search"):
             assert "checked at" not in _item(s, key)["summary"]
+
+
+def test_a_genuine_machine_with_an_unknown_contract_tells_the_person_to_update():
+    """15 Nov 2026, the v19 switch: 0.9.139 met InferRoute's machine with a contract it did not know and said only
+    "plaintext-handling contract … refusing to seal". Now: still refused, and the first point says to update. An
+    UNIDENTIFIED machine with an unknown contract never gets that advice (updating would not make it trustworthy)."""
+    from inferroute_cli import probant_trust as T
+    ident = {"step": "enclave identity (InferRoute's policy, index, encoders)", "ok": True, "detail": ""}
+    contract = {"step": "plaintext-handling contract is present", "ok": False,
+                "detail": "missing or unrecognized plaintext-handling contract; refusing to seal"}
+    newer = {"ok": False, "steps": [ident, contract],
+             "refusal": "plaintext-handling contract is present: missing or unrecognized plaintext-handling contract; refusing to seal"}
+    assert T.search_contract_too_new(newer)
+    unknown = {**newer, "steps": [{**ident, "ok": False}, contract]}
+    assert not T.search_contract_too_new(unknown)
+    assert not T.search_contract_too_new({**newer, "steps": [contract]})
+    assert not T.search_contract_too_new({"ok": True, "steps": [ident]})
+    assert T.TOO_OLD_WORDS == ("This version of Anteriora is too old for the current search machine. "
+                               "Run the install command again to update.")
+
+
+def test_the_search_card_puts_the_update_advice_first_and_still_refuses():
+    from inferroute_cli import probant_trust as T
+    ident = {"step": "enclave identity (InferRoute's policy, index, encoders)", "ok": True, "detail": ""}
+    contract = {"step": "plaintext-handling contract is present", "ok": False,
+                "detail": "missing or unrecognized plaintext-handling contract; refusing to seal"}
+    item = T.search_item({"ok": False, "steps": [ident, contract],
+                          "refusal": "plaintext-handling contract is present: missing or unrecognized plaintext-handling contract; refusing to seal"})
+    assert item["state"] == T.FAIL and item["summary"] == "Could not be verified, so no search will be sent."
+    assert item["points"][0] == T.TOO_OLD_WORDS and "refusing to seal" in item["points"][1]

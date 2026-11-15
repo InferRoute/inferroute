@@ -174,6 +174,24 @@ def _plain_search_refusal(refusal: str) -> str:
 
 
 IDENTITY_STEP = "enclave identity"
+CONTRACT_STEP = "plaintext-handling contract is present"
+TOO_OLD_WORDS = ("This version of Anteriora is too old for the current search machine. Run the install command "
+                 "again to update.")
+
+
+def search_contract_too_new(search: Optional[dict]) -> bool:
+    """True when the search machine proved it is InferRoute's (its identity step passed) but its handling contract
+    is not one this client knows. The verifier reports "missing or unrecognized" as one step; a machine on the
+    signed reference whose contract is unknown here is, in practice, a NEWER machine than this client (a contract
+    leaves the known set only with a client release). An unidentified machine never gets this advice."""
+    if not isinstance(search, dict) or search.get("ok"):
+        return False
+    rows = [s for s in (search.get("steps") or []) if isinstance(s, dict)]
+    contract_failed = any(str(s.get("step", "")) == CONTRACT_STEP and not s.get("ok") for s in rows)
+    identity = [s for s in rows if str(s.get("step", "")).startswith(IDENTITY_STEP)]
+    return contract_failed and bool(identity) and all(s.get("ok") for s in identity)
+
+
 REACHABLE_STEP = "search enclave reachable"
 
 
@@ -269,9 +287,15 @@ def search_item(search: Optional[dict], date_bound: str = "", mode: str = "matte
                          "machine itself is checked before every search, and nothing is sent unless it passes."],
                 "technical": technical}
     if not search.get("ok"):
+        points = [_plain_search_refusal(str(search.get("refusal") or ""))]
+        if search_contract_too_new(search):
+            # 15 Nov 2026, the v19 switch: 0.9.139 met a genuine InferRoute machine whose handling contract it did not
+            # know, and said only "plaintext-handling contract … refusing to seal". Nothing told the person to update.
+            # Wording cleared by anteriora-lead. Still refused, still nothing sent; only the advice is new.
+            points.insert(0, TOO_OLD_WORDS)
         return {"key": "search", "state": FAIL, "title": "Patent search",
                 "summary": "Could not be verified, so no search will be sent.",
-                "points": [_plain_search_refusal(str(search.get("refusal") or ""))], "more": [], "technical": technical}
+                "points": points, "more": [], "technical": technical}
     # The item's state is derived from every row it shows. The verifier's `ok` is the conjunction of its steps,
     # so this should never fire; if the two ever disagree, a red cross under "More" must not sit below a tick.
     unpassed = [r["label"] for r in technical if not r["ok"]]

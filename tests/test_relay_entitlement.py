@@ -695,3 +695,22 @@ def test_the_sites_v2_envelope_is_read_and_its_message_shown_only_under_the_rule
         B.before_session({}, "s1")
     said = str(got.value)
     assert want.lower() in said.lower() and "{" not in said
+
+
+def test_only_a_refusal_that_can_pass_says_try_again():
+    """22 Oct (7306545, with the gateway owner; ported 15 Nov onto the relay-entitlement table): the relay's billing
+    refusals are worded HERE, one sentence per situation, and only a situation that passes by itself says try again:
+    the 503 (billing could not be checked) and the two 429s (busy). A final 402 never does: an account with no credit
+    or no unit gets nothing from retrying, and saying so would send a person round in a loop. The one 402 that names
+    a time is the paused trial, and it says when ("tomorrow"), never "again" alone."""
+    from inferroute_local.confidential import billing_refusal as BR
+    for code in BR.UNAVAILABLE_CODES | BR.BUSY_CODES:
+        assert "try again" in BR.FIXED[code].lower(), code
+    for code in BR.FINAL_CODES:
+        said = BR.FIXED[code].lower()
+        if code == "permit_trial_paused":
+            assert "try again tomorrow" in said
+            continue
+        assert "try again" not in said and "retry" not in said, code
+    # Each sentence is ours and passes the rule a server sentence must pass.
+    assert all(BR.plain_and_ours(w) for w in BR.FIXED.values())

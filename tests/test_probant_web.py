@@ -122,7 +122,7 @@ def test_no_route_exposes_shell_model_or_session_commands(client):
                      # Read-only: the documents this matter has opened, served from the recorded archive so
                      # reopening one costs no sealed request. Added 2026-10-01.
                      "/api/documents",
-                     "/api/close", "/api/end"}
+                     "/api/close", "/api/end", "/api/keep-open"}
 
 
 def test_a_dialog_can_only_be_answered_if_the_agent_opened_it_and_only_once(client):

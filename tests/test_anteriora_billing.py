@@ -124,7 +124,10 @@ def test_opening_a_matter_records_its_permit_and_settles_it(home, service, monke
         seen.update(probant)
         rdir = S.records_dir("Acme", "gadget")
         rdir.mkdir(parents=True, exist_ok=True)
-        (rdir / f"{probant['session_id']}.searches.json").write_text("[]")
+        # A session archives its searches in <record session>.searches.jsonl (SearchArchive.add's row shape); a
+        # signed statement is a search that ran. The fixture used to write "*.searches.json", the name the code
+        # wrongly looked for, which is why the suite stayed green while every unit was refunded.
+        (rdir / "20261115T101500Z-1a2b3c4d.searches.jsonl").write_text(json.dumps(_row()) + "\n")
         return 0
 
     monkeypatch.setattr("inferroute_cli.confidential.launch", fake_launch)
@@ -560,3 +563,70 @@ def test_every_buy_link_the_app_writes_goes_to_the_anteriora_front_door():
         assert BR.plain_and_ours(w), w                # the same rule a server's sentence must pass
     js = (Path(H.__file__).resolve().parent / "probant_web" / "home.js").read_text()
     assert "inferroute.ai/anteriora" not in js
+
+
+# ── an invention session that searched keeps its unit (15a201a, 28 Oct; ported 15 Nov) ──
+
+def _row(kind=None, sig="aa"):
+    """One row as the search verifier's SearchArchive.add writes it (inferroute_cli/_vendor/sealedresearch)."""
+    st = {"v": 1, "seq": 1, "query_sha256": "00" * 32, "sig": sig}
+    if kind:
+        st["kind"] = kind
+    return {"at": "2026-11-15T10:15:00Z", "statement": st, "result": {"hits": []}, "signer_pub": "pk",
+            "measurement": "m", "host_data": "h", "index_snapshot": "i", "cutoff_date": None}
+
+
+def test_the_archive_name_is_the_one_pi_attested_hands_the_verifier():
+    import inspect
+    from inferroute_cli import pi_attested
+    src = inspect.getsource(pi_attested)
+    assert 'argv += ["--archive-file", str(rec_dir / f"{sess_id}.searches.jsonl")]' in src
+    assert 'f"{sess_id}.searches.json")' not in src
+
+
+def _open_with_archive(home, service, monkeypatch, rows, earlier=None):
+    """Open a matter whose session archives `rows` in <record session>.searches.jsonl, as pi_attested has it
+    written (the record session id is pi_attested's own, not the launcher's)."""
+    calls, _ = service
+    rdir = S.records_dir("Acme", "gadget")
+    if earlier is not None:
+        rdir.mkdir(parents=True, exist_ok=True)
+        (rdir / "20261101T090000Z-00000000.searches.jsonl").write_text("".join(json.dumps(r) + "\n" for r in earlier))
+
+    def fake_launch(args, agent="pi", probant=None):
+        rdir.mkdir(parents=True, exist_ok=True)
+        with open(rdir / "20261115T101500Z-1a2b3c4d.searches.jsonl", "a") as fh:
+            fh.write("".join(json.dumps(r) + "\n" for r in rows))
+        return 0
+
+    monkeypatch.setattr("inferroute_cli.confidential.launch", fake_launch)
+    S.main(["new", "Acme", "gadget"])
+    assert S.main(["open", "Acme/gadget"]) == 0
+    return [b["outcome"] for p, b in calls if p == "/api/anteriora/settle"]
+
+
+def test_an_invention_session_that_searched_keeps_its_unit(home, service, monkeypatch):
+    assert _open_with_archive(home, service, monkeypatch, [_row()]) == ["delivered"]
+
+
+def test_a_session_that_only_read_a_document_gives_its_unit_back(home, service, monkeypatch):
+    rows = [_row("document"), {"kind": "unanswered", "at": "2026-11-15T10:16:00Z", "request_id": "r",
+                               "lifetime_id": "l", "reason": "timeout"}]
+    assert _open_with_archive(home, service, monkeypatch, rows) == ["failed"]
+
+
+def test_an_unsigned_row_is_not_a_search(home, service, monkeypatch):
+    assert _open_with_archive(home, service, monkeypatch, [_row(sig="")]) == ["failed"]
+
+
+def test_an_earlier_sessions_searches_do_not_count_for_this_one(home, service, monkeypatch):
+    assert _open_with_archive(home, service, monkeypatch, [], earlier=[_row(), _row()]) == ["failed"]
+
+
+def test_signed_search_counts_reads_the_real_rows(tmp_path):
+    (tmp_path / "a.searches.jsonl").write_text("".join(json.dumps(r) + "\n" for r in
+                                                       [_row(), _row("search"), _row("document"), {"kind": "unanswered"}])
+                                               + "not json\n")
+    (tmp_path / "b.searches.json").write_text("[]")              # not an archive: never counted
+    assert S.signed_search_counts(tmp_path) == {"a.searches.jsonl": 2}
+    assert S.signed_search_counts(tmp_path / "missing") == {}

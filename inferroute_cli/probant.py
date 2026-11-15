@@ -24,7 +24,7 @@ import os
 import re
 import threading
 from contextlib import contextmanager
-from typing import List, Optional
+from typing import Dict, List, Optional
 import sys
 from pathlib import Path
 
@@ -459,6 +459,38 @@ def earlier_name_checks(ws: Path) -> List[Path]:
     return sorted(ws.glob("name-check-*.md"), key=lambda q: q.stat().st_mtime, reverse=True)
 
 
+def signed_search_counts(rdir: Path) -> Dict[str, int]:
+    """Signed searches per session archive of a matter: `<record session>.searches.jsonl` -> how many. The file is
+    the one pi_attested hands the search verifier (--archive-file); the verifier's SearchArchive appends one row per
+    answered search, {"at", "statement": {..., "sig"}, "result", ...}, and also a row per document READ (signed
+    statement of kind "document") and an unsigned {"kind": "unanswered"} row per search that never came back. Only
+    signed statements whose kind is not "document" are searches (probant_export._row_kind, the matter page's
+    probant_home._signed_searches)."""
+    out: Dict[str, int] = {}
+    for f in (sorted(rdir.glob("*.searches.jsonl")) if rdir.is_dir() else []):
+        try:
+            lines = f.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        n = 0
+        for line in lines:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            st = row.get("statement") if isinstance(row, dict) else None
+            if isinstance(st, dict) and st.get("sig") and str(st.get("kind") or "search") != "document":
+                n += 1
+        out[f.name] = n
+    return out
+
+
+def _searches_seen(rdir: Path) -> set:
+    """What a session's end compares with its start: "<archive>:<signed searches>" for each archive holding one. A
+    search that ran adds a new archive or raises an archive's count, so the two sets differ."""
+    return {f"{name}:{n}" for name, n in signed_search_counts(rdir).items() if n}
+
+
 def _launch_with_permit(client: str, matter: str, rec: dict, ws: Path, probant: dict) -> int:
     """Launch, with the matter covered by an Anteriora unit when billing is on (see anteriora_billing)."""
     import time
@@ -476,11 +508,21 @@ def _launch_with_permit(client: str, matter: str, rec: dict, ws: Path, probant: 
         probant["permit"] = permit["id"]            # goes with the sealed session: the gated relay routes only
     probant["session_id"] = session_id
     rdir = records_dir(client, matter)
-    before = {p.name for p in rdir.glob("*.searches.json")} if rdir.is_dir() else set()
+    # A session's searches are archived in <record session>.searches.jsonl (pi_attested passes --archive-file). The
+    # check used to look for *.searches.json, which no session writes, so every invention session settled as failed
+    # and gave its unit back (found 28 Oct, 15a201a; fixed here 15 Nov). Counted as signed searches, so a document
+    # read alone is not one.
+    #
+    # ABUSE: this outcome is the CLIENT's word, and the client is public: a modified one can settle every session
+    # "failed". The enforcement is the site's settle (site-product lib/anteriora/units.ts settle): a "failed" is
+    # turned into delivered when the relay's own count served the permit more than REFUND_MAX_RELAY_INVOKES invokes,
+    # and refunds stop after AUTO_REFUNDS_PER_30_DAYS. An unsettled permit is settled by the site from the relay's
+    # count too (expireUnsettled). Nothing here is trusted for money; it only keeps an honest client honest.
+    before = _searches_seen(rdir)
     started = time.time()
     rc = confidential_mod.launch([], agent="pi", probant=probant)
     if permit is not None:
-        after = {p.name for p in rdir.glob("*.searches.json")} if rdir.is_dir() else set()
+        after = _searches_seen(rdir)
         fresh = load_record(client, matter)
         if B.end_session(fresh, session_id, B.delivered(fresh, ws, before, after, started)):
             _write_record(client, matter, fresh)

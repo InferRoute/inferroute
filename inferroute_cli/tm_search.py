@@ -850,7 +850,23 @@ def for_the_assistant(result: Dict[str, Any], limit: int = SHOWN_HITS) -> Dict[s
     return {**result, "hits": shown, "more": result.get("more", 0) + len(hits) - len(shown)}
 
 
-def log_search(log_dir: Path, result: Dict[str, Any], session_id: Optional[str] = None) -> None:
+def index_identity(index: "Index") -> Dict[str, str]:
+    """Which index answered a search: its build time (from the file), and, when the file is the one this release
+    pins, its sha256 and the data date of each register (tm_install.INDEX). Kept with every logged search so the
+    report the app writes for a trademark professional can say exactly what was searched (15 Nov design review);
+    the result itself carried one data date and nothing that identified the file."""
+    out = {"built": str(index.meta.get("built") or "")}
+    try:
+        from . import tm_install
+        if tm_install.installed(index.path):           # by size, then a hash stamped once per file version
+            out.update(sha256=tm_install.INDEX["sha256"], data=tm_install.INDEX["data"])
+    except OSError:
+        pass
+    return {k: v for k, v in out.items() if v}
+
+
+def log_search(log_dir: Path, result: Dict[str, Any], session_id: Optional[str] = None,
+               index: Optional[Dict[str, str]] = None) -> None:
     """Keep what a search returned, as the host saw it, in the matter's records (write-denied to the agent).
     The matter page lists every search from this file, so the marks a founder reads come from the search, not
     from the assistant retyping them, and the assistant's report can stay short. The log is matter-wide; each
@@ -862,6 +878,8 @@ def log_search(log_dir: Path, result: Dict[str, Any], session_id: Optional[str] 
              **({"filings": result["filings"]} if "filings" in result else {}),
              # an optional register searched (AU, IT): what it costs the others, and its licence credit
              **{k: result[k] for k in ("also", "cautions", "attribution") if result.get(k)},
+             # which index answered (index_identity); absent from lines logged before 0.9.142
+             **({"index": index} if index else {}),
              "hits": result.get("hits", [])[:LOGGED_HITS],
              "more": result.get("more", 0) + max(0, len(result.get("hits", [])) - LOGGED_HITS)}
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -934,6 +952,7 @@ def install_route(app, index_path: Path, log_dir: Optional[Path] = None, session
     def _run(body: Dict[str, Any]) -> Dict[str, Any]:
         if "index" not in state:
             state["index"] = Index(index_path)
+            state["identity"] = index_identity(state["index"])
         name = str(body.get("name") or "").strip()
         if not name or len(name) > 120:
             raise ValueError("give one name of 1 to 120 characters")
@@ -950,7 +969,7 @@ def install_route(app, index_path: Path, log_dir: Optional[Path] = None, session
             import json as _json
             limit, full = await asyncio.to_thread(run, _json.loads(raw or b"{}"))
             if log_dir is not None:
-                await asyncio.to_thread(log_search, Path(log_dir), full, session_id)
+                await asyncio.to_thread(log_search, Path(log_dir), full, session_id, state.get("identity"))
             result = for_the_assistant(full, limit)
         except FileNotFoundError:
             return JSONResponse({"error": "no trademark index is installed on this computer"}, status_code=503)

@@ -76,5 +76,12 @@ if (!wo) fail("a wrong IR status and an invented IR number were written");
 else for (const want of ["WO 855123: the search gives its status as international registration", "WO 1999999: no search in this session returned"])
   if (!wo.reason.includes(want)) fail(`refusal does not name: ${want}`);
 
+// 7. The app's own report for a trademark professional (15 Nov) is never written or edited by the assistant.
+for (const [tool, input] of [["write", { path: "/m/Personal/kettle-names/trademark-search-report.md", content: good }],
+                             ["edit", { path: "trademark-search-report.md", edits: [{ oldText: "a", newText: "b" }] }]] as const) {
+  const r7 = await call(tool, input);
+  if (!r7 || !r7.reason.includes("written by the Anteriora app")) fail(`the assistant could ${tool} trademark-search-report.md`);
+}
+
 if (bad) process.exit(1);
 console.log("report check: a faithful report is written; an unreturned number, a wrong status or class is refused, quietly");

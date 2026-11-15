@@ -865,6 +865,7 @@ button.link.small { font-size: 12px; color: var(--faint); margin: 2px 0 6px; }
 .tm-search p { margin: 4px 0; }
 .tm-counts { font-size: 14.5px; }
 .name-card .search-log { box-shadow: none; margin: 6px 0 0; }
+.tm-export { padding: 10px 16px; margin-bottom: 12px; } .tm-export p { margin: 6px 0; }
 .report-text h3 { font-size: 17px; margin: 4px 0 10px; } .report-text h4 { font-size: 15px; margin: 16px 0 6px; }
 .report-text p { margin: 6px 0; } .report-text ul, .report-text ol { margin: 6px 0; padding-left: 22px; }
 .report-text li { margin: 3px 0; } .report-text hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }

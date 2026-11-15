@@ -474,3 +474,21 @@ def test_the_filing_date_is_shown_on_each_mark_and_its_other_filings(index):
     assert "(FR 8, registered, classes 45, filing date 2025-01-01)" in text
     assert "US 9 (registered, classes 35, filing date 2024-02-01)" in text          # ANTERIOR again, under "also"
     assert T.filing_date({"filed": ""}) == "" and T.filing_date({}) == ""
+
+
+def test_each_logged_search_names_the_index_that_answered_it(index, tmp_path, monkeypatch):
+    # 15 Nov design review: the report for a trademark professional must say which data was searched. The log keeps
+    # the index's build time, and its pinned sha256 and per-register data dates when it is the release's index;
+    # what the assistant is sent does not change.
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from inferroute_cli import tm_install
+    app = FastAPI()
+    T.install_route(app, index.path, tmp_path / "records")
+    sent = TestClient(app).post("/probant/tm/search", json={"name": "Kwik"}).json()
+    assert "index" not in sent
+    line = T.logged_searches(tmp_path / "records")[0]
+    assert line["index"] == {"built": index.meta["built"]}                 # a test index: not the pinned file
+    monkeypatch.setattr(tm_install, "installed", lambda path: True)
+    assert T.index_identity(index) == {"built": index.meta["built"], "sha256": tm_install.INDEX["sha256"],
+                                       "data": tm_install.INDEX["data"]}

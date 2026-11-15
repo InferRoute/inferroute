@@ -1420,6 +1420,12 @@ export default function (pi: ExtensionAPI) {
 		pi.on("tool_call", async (event) => {
 			if (event.toolName !== "write" && event.toolName !== "edit") return;
 			const input = (event.input ?? {}) as { path?: unknown; content?: unknown; edits?: unknown; newText?: unknown };
+			// trademark-search-report.md is the APP's document for a trademark professional, written from the search log
+			// (tm_report.py, 15 Nov): no model text in it. The assistant may not write or edit it.
+			if (/(^|[\\/])trademark-search-report\.md$/i.test(String(input.path ?? ""))) {
+				return { block: true, reason: "Not written: trademark-search-report.md is written by the Anteriora app " +
+					"from the searches, not by you. Write your report to name-check.md." };
+			}
 			if (!/(^|[\\/])name-check\.md$/.test(String(input.path ?? ""))) return;
 			const text = event.toolName === "write" ? String(input.content ?? "")
 				: [...(Array.isArray(input.edits) ? input.edits as { newText?: unknown }[] : []), { newText: input.newText }]

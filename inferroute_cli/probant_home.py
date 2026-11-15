@@ -1160,9 +1160,42 @@ class Home:
             # Each name session writes its own report; the ones before it are kept beside it (keep_earlier_name_check).
             earlier = [r for r in (read(q) for q in S.earlier_name_checks(ws)[:10]) if r]
             now = read(path)
+            # The app's own report for a trademark professional, when it has been exported (tm_report.write).
+            exported = ws / tm_report.REPORT_FILE
+            try:
+                tm_file = {"file": str(exported), "written_at": dt.datetime.fromtimestamp(
+                    exported.stat().st_mtime, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+            except OSError:
+                tm_file = None
             if now is None:
-                return {"present": False, "file": str(path), "searches": searches, "names": names, "earlier": earlier}
-            return {"present": True, **now, "searches": searches, "names": names, "earlier": earlier}
+                return {"present": False, "file": str(path), "searches": searches, "names": names, "earlier": earlier,
+                        "tm_report": tm_file}
+            return {"present": True, **now, "searches": searches, "names": names, "earlier": earlier, "tm_report": tm_file}
+
+        @app.post("/api/tm-report")
+        async def tm_report_export(request: Request):
+            """Export for a trademark professional: write (or refresh) trademark-search-report.md in the matter folder,
+            from the matter's search log. Written by the app, not the assistant (design review, 15 Nov)."""
+            d = await body(request)
+            try:
+                _client, _matter, rec = matter_of(str(d.get("id") or ""))
+            except S.ProbantError as e:
+                return problem(str(e), 404)
+            if rec.get("kind") != "name":
+                return problem("Only a name check has a trade mark search report.", 409)
+            from inferroute_cli import __version__
+            from . import tm_report
+            ws = Path(str(rec.get("workspace") or ""))
+            if not ws.is_dir():
+                return problem("this matter's folder is missing", 409)
+            try:
+                out = await asyncio.to_thread(tm_report.write, ws, S.records_dir(_client, _matter), _names_of(ws),
+                                              f"{_client}/{_matter}", str(__version__))
+            except ValueError as e:
+                return problem(str(e), 409)
+            except OSError as e:
+                return problem(f"The report could not be written into the matter's folder: {e}", 500)
+            return {"ok": True, **out, "written_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
         @app.get("/api/matter")
         async def matter_view(id: str = ""):

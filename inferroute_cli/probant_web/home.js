@@ -1095,7 +1095,7 @@
   }
   function nameCard(card) {
     const searches = card.searches || [];
-    const tm = el("section", "name-block name-block-tm", el("h4", "", "Trade marks"),
+    const tm = el("section", "name-block", el("h4", "", "Trade marks"),
       ...(searches.length ? searches.map(tmSearchBlock) : [el("p", "sub", "Not searched in this matter yet.")]));
     return el("div", "card name-card",
       el("div", "name-card-head", el("h3", "", card.name),
@@ -1229,6 +1229,25 @@
         p.append(el("h2", "section", "Results for each name"));
         p.append(el("p", "sub", "Straight from the search on this computer. Each list is closest first, with the filings of one name (again, or in another register) grouped under it. If a name was searched again with the same classes, the latest search is shown."));
         for (const card of cards) p.append(nameCard(card));
+        // Export for a trademark professional (15 Nov): the APP writes trademark-search-report.md in the matter folder
+        // from the same searches as the cards above (scope, method, every listed mark, what was not searched). Trade
+        // marks only; the assistant's name-check.md is the founder's reading and is not this document.
+        const tmr = rep.tm_report;
+        const where = el("p", "sub", tmr ? `Last written ${localTime(tmr.written_at)} · ${tilde(tmr.file)}` : "");
+        where.hidden = !tmr;
+        p.append(el("div", "card tm-export",
+          el("p", "", "A trade mark search report for a professional: what was searched and how, every mark listed above, and what was not searched. Anteriora writes it from the searches on this computer; the assistant does not. A search, not a legal opinion or clearance."),
+          el("div", "row actions", button("Export for a trademark professional", "ghost", async (ev) => {
+            const b = ev.currentTarget;
+            b.disabled = true;
+            try {
+              const r = await api("/api/tm-report", { id: m.id });
+              where.textContent = `Written ${localTime(r.written_at)} · ${tilde(r.file)}`;
+              where.hidden = false;
+              toast(`Report written to ${tilde(r.file)}.`, "info");
+            } catch (e) { toast(e.message, "error"); } finally { b.disabled = false; }
+          })),
+          where));
       }
     }
     p.append(el("h2", "section", "Sessions"));

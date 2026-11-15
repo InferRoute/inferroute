@@ -90,6 +90,8 @@ def test_no_route_beyond_what_the_page_needs(home):
                      "/api/intake/repo",
                      # the trademark index a name matter searches: status and install (19 Oct)
                      "/api/tm-index", "/api/tm-index/install", "/api/name-check",
+                     # Export for a trademark professional: the app writes trademark-search-report.md (15 Nov)
+                     "/api/tm-report",
                      # Folders (1 Oct): organising matters, and the unit a corpus is sealed from. The
                      # sharing a corpus of matters with another Probant user (20 Sep)
                      "/api/sharing", "/api/sharing/contact", "/api/sharing/share", "/api/sharing/open",
@@ -1326,3 +1328,12 @@ def test_a_name_matter_shows_one_card_per_name_with_a_trade_marks_block_and_no_g
     assert "Every search the assistant ran" not in js and 'p.append(el("h2", "section", "Results for each name"))' in js
     css = (STATIC / "app.css").read_text()
     assert ".name-card-blocks { display: grid;" in css
+
+
+def test_a_name_matter_offers_the_export_for_a_trademark_professional():
+    """15 Nov: the button asks the app (not the assistant) to write trademark-search-report.md, then says where it is."""
+    js = (STATIC / "home.js").read_text()
+    i = js.index('button("Export for a trademark professional"')
+    block = js[i:i + 700]
+    assert 'api("/api/tm-report", { id: m.id })' in block and "tilde(r.file)" in block
+    assert js.index("for (const card of cards) p.append(nameCard(card));") < i      # shown with the results it exports

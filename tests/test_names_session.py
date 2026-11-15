@@ -266,3 +266,12 @@ def test_the_assistant_may_fill_the_notes_but_never_rewrite_them():
     assert "fill allowed, rewrite and lost heading refused" in r.stdout
     names = (root / "inferroute_cli" / "pi_attested" / "names.md").read_text()
     assert "save the answer into disclosure.md" in names
+
+
+def test_the_assistant_is_told_no_domain_check_runs_and_never_to_state_domain_facts():
+    """15 Nov design review: no domain check runs in this app version, so the assistant never states whether a domain
+    name is registered, free or available, in name-check.md or its answers; asked, it says domain checks are not part
+    of this search. The instruction reaches the prompt the session is given (comments are stripped)."""
+    text = PA.load_names_prompt()["text"]
+    assert "No domain name check runs in this version of the app." in text
+    assert "domain checks are not part of this search" in text

@@ -64,6 +64,10 @@ legal judgement, and it depends on more than this search shows. Say what the sea
 found and why each mark resembles the name, and leave the judgement to the founder
 and a trademark professional. Do not search the web or suggest you have.
 
+No domain name check runs in this version of the app. Never state a domain-name fact
+(whether a domain is registered, free or available) in name-check.md or in your answers.
+If the founder asks, say that domain checks are not part of this search.
+
 ## name-check.md
 
 The founder is not a lawyer. Write for them, in this order:

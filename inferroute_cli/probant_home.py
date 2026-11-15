@@ -705,6 +705,32 @@ class Launches:
             except subprocess.TimeoutExpired:
                 it["proc"].kill()
 
+    def open_count(self) -> int:
+        """Sessions and readings that are starting or running: what quitting would end mid-work."""
+        with self.lock:
+            return sum(1 for it in self.items.values()
+                       if it["state"] in ("starting", "ready") and it["proc"].poll() is None)
+
+    def stop_all(self) -> int:
+        """Quitting Anteriora: end every process this page started, running or lingering after its session ended
+        (a finished session keeps its page up for exporting). Each is asked first and killed only if it does not
+        end in time, the same as End session, so a session writes its record as it would on End. All are asked
+        at once and then waited on, so quitting with three sessions open does not take three times as long."""
+        with self.lock:
+            live = [it for it in self.items.values() if it["proc"].poll() is None]
+        was_open = sum(1 for it in live if it["state"] in ("starting", "ready"))
+        for it in live:
+            it["proc"].terminate()
+        deadline = time.monotonic() + session_stop_wait()
+        for it in live:
+            try:
+                it["proc"].wait(timeout=max(0.1, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                it["proc"].kill()
+            if it["state"] in ("starting", "ready"):
+                it["state"], it["message"] = "ended", "The session has ended."
+        return was_open
+
     def start(self, matter_id: str, *, intake_dir: str = "", draft_client: str = "Personal",
               draft: str = "", readable: str = "", autosend: bool = False) -> Dict[str, Any]:
         """A session on a matter, or — with `intake_dir` — a session that reads one staged document and
@@ -1123,6 +1149,9 @@ class Home:
         self.port = 0
         self.launches = Launches()
         self.units: Optional[tuple] = None          # (monotonic time, units_view()), kept UNITS_TTL seconds
+        # Set by run() to stop the server; None where the page must not offer Quit (inside the Mac app, which is
+        # quit as an app and owns this server's life).
+        self.quit: Optional[Any] = None
 
     @property
     def url(self) -> str:
@@ -1479,6 +1508,25 @@ class Home:
                 except S.ProbantError as e:
                     return problem(str(e), 404)
             ended = home.launches.stop_running(mid)
+            return {"ok": True, "ended": ended}
+
+        @app.get("/api/quit")
+        async def quit_view():
+            """Whether this page offers Quit, and how many sessions quitting would end (for the confirmation)."""
+            return {"offered": home.quit is not None, "open_sessions": home.launches.open_count()}
+
+        @app.post("/api/quit")
+        async def quit_home():
+            """Quit Anteriora from the page: end what it started, then stop this server.
+
+            Started from the app menu there is no terminal to press Ctrl+C in, so without this the only way to stop
+            it was to log out. Protected like every /api route (install_guard: our Host, our Origin, the page key)."""
+            if home.quit is None:
+                return problem("Quit Anteriora from its app instead.", 409)
+            ended = await asyncio.to_thread(home.launches.stop_all)
+            # Stop AFTER this answer has gone out: the page shows its last line from it. uvicorn finishes the
+            # response in flight before it closes (timeout_graceful_shutdown bounds anything else still open).
+            asyncio.get_running_loop().call_later(0.3, home.quit)
             return {"ok": True, "ended": ended}
 
         @app.get("/api/launch")
@@ -2054,9 +2102,85 @@ class Home:
         return app
 
 
+# ───────────────────────── one home page per computer ─────────────────────────
+#
+# Started from the app menu, a second click must bring back the page that is already running, not start a second
+# server beside it (two servers would each start sessions the other cannot see or end). The running server says
+# where it is in one owner-only file: its process, port and page key. That key is the one already printed in the
+# terminal and put in the link the browser opened; it is written to a 0600 file in the same folder as the account
+# key, and removed when the server stops. Linux only in 0.9.142: on a Mac the app owns this server's life.
+
+def running_file() -> Path:
+    return S._irhome() / "anteriora-home.json"
+
+
+def _reuse_enabled() -> bool:
+    return sys.platform.startswith("linux") and os.environ.get("IR_PROBANT_NO_BROWSER") != "1"
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def write_running(port: int, token: str) -> None:
+    f = running_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_name(f".{f.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as out:
+        json.dump({"pid": os.getpid(), "port": port, "token": token}, out)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, f)
+
+
+def clear_running(token: str) -> None:
+    """Remove the file, but only if it is still ours: a server started after this one may have written its own."""
+    f = running_file()
+    if (_json(f) or {}).get("token") == token:
+        try:
+            f.unlink()
+        except OSError:
+            pass
+
+
+def running_home(timeout: float = 2.0) -> Optional[str]:
+    """The link of the home page already running on this computer, or None. It counts as running only if its
+    process is alive AND it answers on its port with the key the file names, so a file left by a server that was
+    killed outright (or a port since taken by something else) starts a new home page instead."""
+    d = _json(running_file()) or {}
+    try:
+        pid, port, token = int(d["pid"]), int(d["port"]), str(d["token"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not token or not 0 < port < 65536 or pid == os.getpid() or not _pid_alive(pid):
+        return None
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/quit", headers={"authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=timeout) as r:
+            if r.status != 200 or "offered" not in json.loads(r.read(4096) or b"{}"):
+                return None
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
+    return f"http://127.0.0.1:{port}/#k={token}"
+
+
 def run(open_browser: bool = True) -> int:
     import socket
     import uvicorn
+    if _reuse_enabled():
+        again = running_home()
+        if again:
+            print(f"\n  Anteriora is already running. Its page:  {again}", flush=True)
+            if not (open_browser and launch_browser(again)):
+                print("  Open that link in your browser.", flush=True)
+            print("", flush=True)
+            return 0
     home = Home()
     from . import probant_delete
     for gone in probant_delete.erase_expired():           # deleted more than RETENTION_DAYS ago: erased now
@@ -2089,12 +2213,21 @@ def run(open_browser: bool = True) -> int:
             await super().startup(sockets=sockets)
             # Uvicorn sets started only after binding the listening socket. Opening the browser
             # before this point gives Firefox a connection refusal on its first request.
+            if self.started and reuse:
+                write_running(home.port, home.token)
             if self.started and open_browser:
                 await asyncio.to_thread(launch_browser, url)
 
+    reuse = _reuse_enabled()
     # timeout_graceful_shutdown: Ctrl-C and `kill` must end this, not wait on whatever request a
     # browser tab happens to be holding open.
     server = HomeServer(uvicorn.Config(home.app(), host="127.0.0.1", port=home.port,
                                       log_level="warning", timeout_graceful_shutdown=5))
-    server.run()
+    if os.environ.get("IR_PROBANT_NO_BROWSER") != "1":    # the Mac app quits as an app; the page offers no Quit there
+        home.quit = lambda: setattr(server, "should_exit", True)
+    try:
+        server.run()
+    finally:
+        if reuse:
+            clear_running(home.token)
     return 0

@@ -80,6 +80,9 @@ def test_no_route_beyond_what_the_page_needs(home):
                      # inside its own tab, so one whose page was unreachable left its matter undeletable
                      # and the refusal named a remedy the reader could not reach.
                      "/api/sessions/end",
+                     # Quit Anteriora from the page (0.9.142): started from the Linux app menu there is no terminal
+                     # to press Ctrl+C in. GET says whether it is offered and how many sessions it would end.
+                     "/api/quit",
                      "/api/launch", "/api/session", "/api/export",
                      "/api/check", "/record",
                      # deleting a matter (19 Sep): restorable for 30 days, then erased
@@ -1381,3 +1384,131 @@ def test_a_name_matter_offers_the_export_for_a_trademark_professional():
     block = js[i:i + 700]
     assert 'api("/api/tm-report", { id: m.id })' in block and "tilde(r.file)" in block
     assert js.index("for (const card of cards) p.append(nameCard(card));") < i      # shown with the results it exports
+
+
+# ── Quit Anteriora (0.9.142) ──
+
+class _LiveProc:
+    """A session process that is running until it is asked to end."""
+    def __init__(self):
+        self.returncode = None
+        self.terminated = self.killed = False
+
+    def poll(self):
+        return self.returncode
+
+    def terminate(self):
+        self.terminated = True
+        self.returncode = -15
+
+    def kill(self):
+        self.killed = True
+        self.returncode = -9
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+
+def _live_launch(h, matter="Acme/cooling", state="ready"):
+    proc = _LiveProc()
+    h.launches.items["x1"] = {"id": "x1", "matter": matter, "intake_id": "", "started": time.time(), "state": state,
+                              "url": None, "message": "", "tail": [], "proc": proc}
+    return proc
+
+
+def test_quit_is_refused_without_the_page_key_and_from_another_origin(home):
+    h, c, _ = home
+    called = []
+    h.quit = lambda: called.append(1)
+    proc = _live_launch(h)
+    assert c.post("/api/quit", json={}, headers={"authorization": ""}).status_code == 401
+    assert c.post("/api/quit", json={}, headers={"authorization": "Bearer wrong"}).status_code == 401
+    assert c.post("/api/quit", json={}, headers={"origin": "https://evil.example"}).status_code == 403
+    assert c.post("/api/quit", json={}, headers={"host": "evil.example:45678"}).status_code == 421
+    assert c.get("/api/quit", headers={"authorization": ""}).status_code == 401
+    time.sleep(0.5)
+    assert not called and not proc.terminated
+
+
+def test_quit_ends_open_sessions_then_stops_the_server(home):
+    from fastapi.testclient import TestClient
+    h, _, _ = home
+    called = []
+    h.quit = lambda: called.append(1)
+    running, lingering = _live_launch(h), _LiveProc()
+    h.launches.items["x2"] = {"id": "x2", "matter": "Acme/other", "intake_id": "", "started": time.time(),
+                              "state": "ended", "url": None, "message": "", "tail": [], "proc": lingering}
+    # Inside `with`, so the server's event loop outlives the request and the stop scheduled after the answer runs.
+    with TestClient(h.app(), base_url="http://127.0.0.1:45678") as c:
+        c.headers.update({"authorization": f"Bearer {h.token}"})
+        assert c.get("/api/quit").json() == {"offered": True, "open_sessions": 1}
+        r = c.post("/api/quit", json={})
+        assert r.status_code == 200 and r.json() == {"ok": True, "ended": 1}
+        assert running.terminated and lingering.terminated            # the finished session's page process too
+        assert h.launches.items["x1"]["state"] == "ended"
+        for _ in range(40):
+            if called:
+                break
+            time.sleep(0.05)
+    assert called == [1]
+
+
+def test_quit_is_not_offered_where_the_app_owns_the_server(home):
+    h, c, _ = home                                    # h.quit stays None: what run() leaves inside the Mac app
+    proc = _live_launch(h)
+    assert c.get("/api/quit").json() == {"offered": False, "open_sessions": 1}
+    assert c.post("/api/quit", json={}).status_code == 409
+    assert not proc.terminated
+
+
+def test_the_page_offers_quit_and_confirms_only_when_a_session_is_open():
+    js = (STATIC / "home.js").read_text()
+    html = (STATIC / "home.html").read_text()
+    assert '<button id="quit" class="ghost" type="button" hidden>Quit Anteriora</button>' in html
+    assert 'if (open > 0 && !(await confirmBox("Quit Anteriora?", "Open sessions end.", "Quit Anteriora"))) return;' in js
+    assert '"Anteriora has stopped. You can close this tab."' in js
+    assert 'await api("/api/quit", {});' in js
+
+
+@pytest.mark.skipif(not __import__("sys").platform.startswith("linux"), reason="the running-home record is Linux only")
+def test_a_second_start_reopens_the_running_home_page_and_quit_stops_it(tmp_path, monkeypatch, capsys):
+    """S4: a second launch from the app menu must bring back the page already running, not start a second server.
+    Then Quit, from the page's own route, stops the real server and removes its record."""
+    import os
+    import threading
+    import urllib.request
+    monkeypatch.setenv("INFERROUTE_HOME", str(tmp_path / "ir"))
+    monkeypatch.setenv("IR_PROBANT_ROOT", str(tmp_path / "Probant"))
+    monkeypatch.delenv("IR_PROBANT_NO_BROWSER", raising=False)
+    opened = []
+    monkeypatch.setattr(H, "launch_browser", lambda url: opened.append(url) or True)
+    first = threading.Thread(target=H.run, kwargs={"open_browser": False}, daemon=True)
+    first.start()
+    for _ in range(100):
+        if H.running_file().exists():
+            break
+        time.sleep(0.05)
+    rec = json.loads(H.running_file().read_text())
+    assert stat.S_IMODE(H.running_file().stat().st_mode) == 0o600 and rec["pid"] == os.getpid()
+    url = f"http://127.0.0.1:{rec['port']}/#k={rec['token']}"
+    # A second start is a different process in real life; here the same one, so the pid check is set aside.
+    monkeypatch.setattr(H.os, "getpid", lambda: -1)
+    assert H.running_home() == url
+    assert H.run(open_browser=True) == 0                       # returns at once: no second server
+    assert opened == [url] and "already running" in capsys.readouterr().out
+    req = urllib.request.Request(f"http://127.0.0.1:{rec['port']}/api/quit", data=b"{}", method="POST",
+                                 headers={"authorization": f"Bearer {rec['token']}", "content-type": "application/json"})
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=5) as r:
+        assert json.loads(r.read()) == {"ok": True, "ended": 0}
+    first.join(timeout=10)
+    assert not first.is_alive() and not H.running_file().exists()
+    assert H.running_home() is None
+
+
+def test_a_record_left_by_a_dead_server_starts_a_new_one(tmp_path, monkeypatch):
+    monkeypatch.setenv("INFERROUTE_HOME", str(tmp_path / "ir"))
+    H.running_file().parent.mkdir(parents=True)
+    H.running_file().write_text(json.dumps({"pid": 2 ** 22 + 12345, "port": 1, "token": "t"}))
+    assert H.running_home() is None
+    H.running_file().write_text("not json")
+    assert H.running_home() is None

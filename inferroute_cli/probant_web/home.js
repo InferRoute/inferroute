@@ -23,7 +23,9 @@
     try { key = sessionStorage.getItem(KEY_STORE) || ""; } catch (_) { key = ""; }
   }
 
+  let quitDone = false;          // after Quit: the server is gone; nothing more is asked of it or drawn
   async function api(path, body) {
+    if (quitDone) return new Promise(() => {});   // never settles: no error toasts for a server that was told to stop
     let res;
     try { res = await fetch(path, {
       method: body === undefined ? "GET" : "POST",
@@ -2521,6 +2523,7 @@
   // (coming back to the tab) keeps the place the person was reading.
   let lastRoute = null;
   async function route() {
+    if (quitDone) return;
     stopWatching();
     closeDialog();
     clearToasts();
@@ -2547,6 +2550,26 @@
     return renderMatters();
   }
 
+  // ── Quit Anteriora: stops the local server (and every session it started), then says so. Asked first only
+  // when a session is open, because that is the only thing quitting loses; matters and records stay as they are.
+  async function quitAnteriora() {
+    let open = 0;
+    try { open = Number((await api("/api/quit")).open_sessions) || 0; }
+    catch (e) { if (e.message !== "no key") toast(e.message, "error"); return; }
+    if (open > 0 && !(await confirmBox("Quit Anteriora?", "Open sessions end.", "Quit Anteriora"))) return;
+    try { await api("/api/quit", {}); }
+    catch (e) { if (e.message !== "no key") toast(e.message, "error"); return; }
+    quitDone = true;
+    stopWatching();
+    closeDialog();
+    for (const t of Array.from(shownToasts.values())) { clearTimeout(t.timer); t.drop(); }
+    for (const id of ["nav", "units", "read-document", "read-repo", "new-matter", "quit"]) $(id).hidden = true;
+    legalFooter().hidden = true;
+    const page = $("page");
+    clear(page);
+    page.append(el("div", "nokey", el("p", "", "Anteriora has stopped. You can close this tab.")));
+  }
+
   function showNoKey() {
     $("nokey").hidden = false;
     $("page").hidden = true;
@@ -2554,6 +2577,7 @@
     $("new-matter").hidden = true;
     $("read-document").hidden = true;
     $("read-repo").hidden = true;
+    $("quit").hidden = true;
   }
 
   if (!key) { showNoKey(); return; }
@@ -2565,6 +2589,9 @@
   $("read-document").addEventListener("click", readDocumentDialog);
   $("read-repo").hidden = false;
   $("read-repo").addEventListener("click", readRepoDialog);
+  $("quit").addEventListener("click", quitAnteriora);
+  // Offered where this server can be quit from its page: not inside the Mac app, which is quit as an app.
+  api("/api/quit").then((q) => { if (q && q.offered && !quitDone) $("quit").hidden = false; }).catch(() => {});
   for (const b of document.querySelectorAll("#nav button")) b.addEventListener("click", () => { location.hash = b.dataset.route; });
   window.addEventListener("hashchange", route);
   // Coming back to this tab (from a session's tab, or after a while) reads the matters again, so a card's counts

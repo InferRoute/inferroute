@@ -161,7 +161,7 @@ def ai_item(receipt: Any) -> Dict[str, Any]:
     caveats = [str(lim.get("text", "")) for lim in (getattr(receipt, "limitations", None) or [])
                if isinstance(lim, dict) and lim.get("id") in warn_ids]
     return {"key": "ai", "state": WARN if caveats else OK, "title": "AI assistant",
-            "summary": "Sealed machine, checked at "
+            "summary": "Sealed machine, checked locally at "
                        f"{_hhmm(getattr(receipt, 'verified_at', '') or getattr(receipt, 'started_at', ''))}.",
             "points": points + caveats, "more": more + caveats, "technical": technical}
 
@@ -329,8 +329,8 @@ def search_item(search: Optional[dict], date_bound: str = "", mode: str = "matte
                 "points": points, "more": more, "technical": technical}
     return {"key": "search", "state": OK, "title": "Patent search",
             # "run by InferRoute" is an identity claim: only the signed reference, checked here, earns it.
-            "summary": (f"Sealed machine run by InferRoute, checked at {_hhmm(_now())}." if ref.get("ok")
-                        else f"Sealed machine, checked at {_hhmm(_now())}."),
+            "summary": (f"Sealed machine run by InferRoute, checked locally at {_hhmm(_now())}." if ref.get("ok")
+                        else f"Sealed machine, checked locally at {_hhmm(_now())}."),
             "points": points, "more": more, "technical": technical}
 
 

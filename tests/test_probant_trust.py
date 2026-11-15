@@ -334,3 +334,16 @@ def test_the_tdx_panel_says_the_reference_is_on_the_public_log():
     assert T.TDX_PUBLIC_LOG in t
     t = _text(T.build(_receipt(), _search(reference={"ok": True}), ADDRESS))
     assert T.TDX_PUBLIC_LOG not in t
+
+
+def test_the_card_summaries_say_the_check_ran_locally():
+    # 15 Nov copy change (cleared by privacy and Henry): "checked at HH:MM" left open WHO checked; the check
+    # runs on this computer, so the three summaries say "checked locally at". Nothing else on the cards moves.
+    signed = T.build(_receipt(), _search(reference={"ok": True}), ADDRESS, date_bound="2020-01-01")
+    plain = T.build(_receipt(), _search(), ADDRESS, date_bound="2020-01-01")
+    assert _item(signed, "ai")["summary"].startswith("Sealed machine, checked locally at ")
+    assert _item(signed, "search")["summary"].startswith("Sealed machine run by InferRoute, checked locally at ")
+    assert _item(plain, "search")["summary"].startswith("Sealed machine, checked locally at ")
+    for s in (signed, plain):
+        for key in ("ai", "search"):
+            assert "checked at" not in _item(s, key)["summary"]

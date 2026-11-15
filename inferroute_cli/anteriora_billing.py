@@ -239,7 +239,7 @@ def _site() -> str:
 def _post(path: str, body: Dict[str, Any]) -> Dict[str, Any]:
     key = _key()
     if not key:
-        raise BillingError("Add your InferRoute key first.")
+        raise BillingError("Add your Anteriora key first.")
     req = urllib.request.Request(_site() + path, data=json.dumps(body).encode(), method="POST",
                                  headers={"content-type": "application/json", "authorization": f"Bearer {key}"})
     try:

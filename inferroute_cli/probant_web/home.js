@@ -686,7 +686,7 @@
       onChange();
     } catch (e) {
       toast(e.message, "error");
-      if (/InferRoute key/.test(e.message)) location.hash = "#/";
+      if (/(Anteriora|InferRoute) key/.test(e.message)) location.hash = "#/";
     }
   }
 
@@ -722,13 +722,13 @@
     });
     keyInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter") save.click(); });
     return el("div", "card key-card",
-      el("h2", "", replace ? "Replace your InferRoute key" : "Add your InferRoute key"),
+      el("h2", "", replace ? "Replace your Anteriora key" : "Add your Anteriora key"),
       el("p", "", replace
         ? "Paste the key InferRoute sent you. It is checked with InferRoute first, and replaces the saved one only if InferRoute accepts it."
         : "Anteriora needs the key InferRoute sent you before it can run a session. Paste it here once; it "
         + "is kept on this computer only, in a file only you can read. Sharing and Help work without it."),
       // The pilot is onboarded by hand (22 Oct): someone without a key needs to know who to ask.
-      el("p", "sub selectable", "No key yet? Write to support@inferroute.ai."),
+      el("p", "sub selectable", "No key yet? Make one at anteriora.inferroute.ai/account/key. A key made on inferroute.ai is a different key and does not work in Anteriora."),
       field("Your key", keyInput, "It starts with inf_. Nothing is sent anywhere until you press the button, and then only to InferRoute, to check it."),
       err, el("div", "dialog-actions", save));
   }
@@ -957,7 +957,7 @@
     if (data.key && !data.key.present) p.append(keyCard(() => refresh()));
     const keySetting = data.key && data.key.present
       ? el("details", "fold settings", el("summary", "", "Settings"),
-          el("p", "sub", "An InferRoute key is saved on this computer. Replace it if InferRoute sent you a new one, or if sessions say it was not accepted."),
+          el("p", "sub", "An Anteriora key is saved on this computer. Replace it if you made a new one at anteriora.inferroute.ai/account/key, or if sessions or searches say it was not accepted."),
           replaceKeyButton(() => refresh()))
       : null;
     mountSearchStatus(p);
@@ -1642,7 +1642,7 @@
         location.hash = `#/document/${enc(r.id)}`;
       } catch (e) {
         // No key yet: the card that takes it is on the Matters page. Say so, and take them there.
-        if (/InferRoute key/.test(e.message)) { closeDialog(); toast(e.message, "error"); location.hash = "#/"; return; }
+        if (/(Anteriora|InferRoute) key/.test(e.message)) { closeDialog(); toast(e.message, "error"); location.hash = "#/"; return; }
         err.textContent = `Could not start reading the document. ${e.message}`; go.disabled = false; go.textContent = "Read it";
       }
     });
@@ -1903,7 +1903,7 @@
           return;
         }
       } catch (e) {
-        if (/InferRoute key/.test(e.message)) { closeDialog(); toast(e.message, "error"); location.hash = "#/"; return; }
+        if (/(Anteriora|InferRoute) key/.test(e.message)) { closeDialog(); toast(e.message, "error"); location.hash = "#/"; return; }
         err.textContent = e.message; reset();
       }
       go.disabled = false;

@@ -148,7 +148,7 @@ def _wake_request(wake: str) -> Dict[str, Any]:
     from . import config as _config
     key = (_config.load().api_key or "").strip()
     if not key:
-        return {"ok": False, "reason": "Anteriora has no InferRoute key on this computer yet, so it cannot ask for the "
+        return {"ok": False, "reason": "There is no Anteriora key on this computer yet, so Anteriora cannot ask for the "
                                        "search machine. Start a session once to add your key."}
     req = urllib.request.Request(wake.rstrip("/") + "/wake", data=b"", method="POST", headers={"x-api-key": key})
     try:
@@ -724,7 +724,7 @@ def agent_stopped_message(tail: List[str]) -> str:
             "InferRoute what it says.")
 
 
-NEEDS_KEY_WORDS = "Add your InferRoute key first — the box at the top of the Matters page."
+NEEDS_KEY_WORDS = "Add your Anteriora key first — the box at the top of the Matters page."
 
 
 DRAFT_LIMIT = 8000
@@ -824,7 +824,7 @@ def key_problem(key: str) -> str:
     if len(key) > 200 or any(c.isspace() for c in key):
         return "That does not look like a key: it should be one line with no spaces."
     if not login._looks_like_key(key):
-        return "That does not look like an InferRoute key. It starts with inf_."
+        return "That does not look like an Anteriora key. It starts with inf_."
     return ""
 
 
@@ -923,10 +923,13 @@ def failure_message(tail: List[str]) -> str:
     return GENERIC_FAILURE
 
 
-KEY_REFUSED_WORDS = ("InferRoute did not accept the key saved on this computer: it may have been copied wrong, "
-                     "replaced or withdrawn. Press Replace key and paste the key InferRoute sent you, then try "
-                     "again. Nothing was sent.")
-KEY_MISSING_WORDS = ("No InferRoute key is saved on this computer. Add it with the box on the Matters page, then try "
+# Since the 13 Nov cut-over an InferRoute key (made on inferroute.ai) is refused for Anteriora: the 15 Nov capture
+# hit exactly that with a key that "worked" everywhere else. So the refusal names that cause and where to make the
+# right key.
+KEY_REFUSED_WORDS = ("The key saved on this computer was not accepted: it may have been copied wrong, replaced or "
+                     "withdrawn, or it is an InferRoute key rather than an Anteriora key. Press Replace key and paste "
+                     "an Anteriora key from anteriora.inferroute.ai/account/key, then try again. Nothing was sent.")
+KEY_MISSING_WORDS = ("No Anteriora key is saved on this computer. Add it with the box on the Matters page, then try "
                      "again. Nothing was sent.")
 
 

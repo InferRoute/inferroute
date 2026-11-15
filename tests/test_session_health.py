@@ -220,7 +220,7 @@ REVOKED = ["the carrier answered 401 while listing confidential models",
 
 def test_a_refused_key_is_told_apart_from_a_missing_one_and_never_says_ir_login():
     refused = H.failure_message(REVOKED)
-    assert refused == H.KEY_REFUSED_WORDS and "Replace key" in refused and "No InferRoute key is saved" not in refused
+    assert refused == H.KEY_REFUSED_WORDS and "Replace key" in refused and "No Anteriora key is saved" not in refused
     missing = H.failure_message(["no InferRoute key (run `ir login`) and no IR_OPERATOR_API_KEY for direct mode"])
     assert missing == H.KEY_MISSING_WORDS
     for tail in (REVOKED, ["no InferRoute key (run `ir login`)"], ["cannot reach the carrier (ConnectError)"]):
@@ -235,7 +235,7 @@ def test_replace_key_is_offered_in_the_failure_and_in_the_settings():
     js = (STATIC / "home.js").read_text()
     assert "if (l.key_problem) box.append(replaceKeyButton(" in js
     assert 'el("summary", "", "Settings")' in js and "replaceKeyButton(() => refresh())" in js
-    assert '"Replace your InferRoute key"' in js
+    assert '"Replace your Anteriora key"' in js
 
 
 # ── 3. a name check's exported record is a name check's ──

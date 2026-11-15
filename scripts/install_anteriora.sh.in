@@ -168,11 +168,11 @@ say "  This computer:       $(machine_line)"
 say "                       (when you send InferRoute your public key, include this line: it says which build fits this computer)"
 say ""
 if [ "$LINKED" = "yes" ]; then
-  say "  Start it:            anteriora          (in a new Terminal window; it will ask for your InferRoute key first)"
+  say "  Start it:            anteriora          (in a new Terminal window; it will ask for your Anteriora key first: make one at anteriora.inferroute.ai/account/key)"
   say "                       If your Terminal says 'command not found', run $TARGET/bin/anteriora"
   say "  Your public key:     anteriora identity"
 else
-  say "  Start it:            $TARGET/bin/anteriora   (it will ask for your InferRoute key first)"
+  say "  Start it:            $TARGET/bin/anteriora   (it will ask for your Anteriora key first: make one at anteriora.inferroute.ai/account/key)"
   say "  Your public key:     $TARGET/bin/anteriora identity"
 fi
 say ""

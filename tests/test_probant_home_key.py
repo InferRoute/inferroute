@@ -33,7 +33,7 @@ def test_a_session_cannot_start_without_a_key_and_the_refusal_says_where_to_add_
     h, c, _ = home
     c.post("/api/matters", json={"client": "Acme", "matter": "cooling", "priority_date": "2026-01-15", "disclosure": "x"})
     r = c.post("/api/sessions", json={"id": "Acme/cooling"})
-    assert r.status_code == 409 and r.json()["needs_key"] is True and "InferRoute key" in r.json()["error"]
+    assert r.status_code == 409 and r.json()["needs_key"] is True and "Anteriora key" in r.json()["error"]
     assert not h.launches.items                                    # nothing was launched
 
 
@@ -95,7 +95,7 @@ def test_the_page_shows_the_key_card_first_and_leaves_sharing_and_help_alone():
 def test_reading_a_document_without_a_key_is_refused_before_anything_is_staged(home):
     h, c, tmp = home
     r = c.post("/api/intake", json={"text": "A synthetic document.", "name": "d.txt", "client": "Personal"})
-    assert r.status_code == 409 and r.json()["needs_key"] is True and "InferRoute key" in r.json()["error"]
+    assert r.status_code == 409 and r.json()["needs_key"] is True and "Anteriora key" in r.json()["error"]
     assert not h.launches.items
     assert not list((tmp / "Probant").glob(".intake/*")) and not list((tmp / "ir").rglob("intakes/*"))
 
@@ -109,4 +109,4 @@ def test_a_launcher_that_stopped_for_want_of_a_key_is_reported_in_plain_words():
 def test_the_reading_dialog_sends_a_person_without_a_key_to_the_card():
     js = (Path(H.__file__).parent / "probant_web/home.js").read_text()
     seg = js[js.index("function readDocumentDialog"):][:4500]
-    assert "InferRoute key" in seg and 'location.hash = "#/"' in seg
+    assert "(Anteriora|InferRoute) key" in seg and 'location.hash = "#/"' in seg

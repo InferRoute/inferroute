@@ -287,7 +287,9 @@ def test_the_home_page_builds_text_only_and_opens_only_links_this_computer_made(
     InferRoute's terms of sale and privacy pages for the footer (22 Oct, before the first paid pilot), and the
     Anteriora front door's page where units are bought, for the units line (22 Oct, ported 15 Nov)."""
     js = (STATIC / "home.js").read_text()
-    code = re.sub(r"//[^\n]*", "", js)
+    # Comments out, addresses kept: a bare "//" also cut every "https://…" to "https:", which left the fixed-address
+    # check below comparing nothing (found 16 Nov: an /account/key link the opener refuses went unnoticed).
+    code = re.sub(r"(?<![:\"'])//[^\n]*", "", js)
     for forbidden in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function",
                       "DOMParser", "srcdoc", ".href", ".src", "location.assign", "location.href ="):
         assert forbidden not in code, forbidden
@@ -306,12 +308,16 @@ def test_the_home_page_builds_text_only_and_opens_only_links_this_computer_made(
                                                         "https://github.com/login/device"]
     site = re.search(r"SITE_PAGES = new Set\(\[([^\]]*)\]\)", js).group(1)
     assert sorted(re.findall(r'"([^"]+)"', site)) == ["https://anteriora.inferroute.ai/account/buy",
+                                                       "https://anteriora.inferroute.ai/account/key",
                                                        "https://inferroute.ai/privacy", "https://inferroute.ai/terms"]
+    assert 'const SUPPORT_PAGE = "https://anteriora.inferroute.ai/account/support";' in js and "SUPPORT_PAGE]);" in js
     assert "SITE_PAGES.has(url)" in opener
     # Every fixed address the page passes to openLocal is one of those.
     fixed = set(re.findall(r'openLocal\("([^"]+)"\)', code))
-    assert fixed <= {"https://anteriora.inferroute.ai/account/buy", "https://inferroute.ai/privacy",
-                     "https://inferroute.ai/terms"}, fixed
+    assert fixed <= {"https://anteriora.inferroute.ai/account/buy", "https://anteriora.inferroute.ai/account/key",
+                     "https://inferroute.ai/privacy", "https://inferroute.ai/terms"}, fixed
+    assert fixed, "the address check compared nothing"
+    assert set(re.findall(r"openLocal\(([A-Z_]+)\)", code)) <= {"SUPPORT_PAGE"}
 
 
 def test_the_matters_page_and_help_carry_terms_privacy_and_support():

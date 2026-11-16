@@ -58,7 +58,10 @@
   // And InferRoute's terms of sale and privacy pages, for the footer (22 Oct, before the first paid pilot), and the
   // Anteriora front door's page where units are bought (the units line, 22 Oct; front door since 23 Oct). Fixed here
   // the same way; they open in one named tab of their own.
-  const SITE_PAGES = new Set(["https://inferroute.ai/terms", "https://inferroute.ai/privacy", "https://anteriora.inferroute.ai/account/buy"]);
+  // The account's key page (wrong-key line, 16 Nov) and its Support page (the assistant and the hand-off, 16 Nov) too.
+  const SUPPORT_PAGE = "https://anteriora.inferroute.ai/account/support";
+  const SITE_PAGES = new Set(["https://inferroute.ai/terms", "https://inferroute.ai/privacy", "https://anteriora.inferroute.ai/account/buy",
+                              "https://anteriora.inferroute.ai/account/key", SUPPORT_PAGE]);
   function openLocal(url) {
     const github = GITHUB_PAGES.has(url), site = SITE_PAGES.has(url);
     if (!github && !site && !SESSION_LINK.test(url) && !RECORD_LINK.test(url)) { toast("That link was not made by this computer, so it wasn't opened.", "error"); return; }
@@ -1698,6 +1701,11 @@
     const list = (...items) => el("ul", "", ...items.map((t) => el("li", "", t)));
     p.append(el("div", "page-head", el("h1", "", "How Anteriora works"),
       el("p", "sub", "An assistant for founders, for what came before your product: earlier patents, registered trademarks, and the inventions in your own work. It runs on a sealed machine this computer checks before a word is sent.")));
+    // Support (Henry, 16 Nov): opens the account's Support page in the browser. That chat is not sealed, so it says so.
+    p.append(el("div", "card support-card",
+      el("p", "", el("b", "", "A question about the app? "),
+        "Ask support: an assistant answers from Anteriora's own pages, and anything it cannot answer goes to the team, who reply by email. That chat is not sealed, so do not paste your invention or your names into it."),
+      el("div", "row", button("Ask support", "primary", () => openLocal(SUPPORT_PAGE)))));
     p.append(
       sec("What you can do",
         list("Prior-art survey: describe an invention and the assistant searches about 30.4 million US, European and WIPO patent publications (titles and abstracts, to late October 2026) for the closest earlier ones.",

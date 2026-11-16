@@ -140,5 +140,95 @@ window.ProbantUI = (() => {
     box.append(el("p", "sub", `${r.checks} checks ran. ${r.repeat || "Anyone can repeat this without InferRoute's software: run verify_record.py inside the record's folder."}`));
   }
 
-  return { el, clear, inline, markdown, renderCheck };
+  // ── Anteriora units: the words both pages use (one place, so the home page, the matter page and the session page
+  // never say different things). The rules are the account service's (site-product lib/anteriora/units.ts and
+  // relay.ts): one unit per matter, covering its sessions for 30 days; one search per reading, for 6 hours; a search
+  // unit's patent searches are capped (50 for a matter, 15 for a reading); a session that fails before it starts work
+  // gives its unit back, up to 3 times in 30 days; bought units do not expire. A DISPLAY: what a session may use is
+  // decided by the account service and the relay, never by these words.
+  const UNIT_NAMES = { search: ["search", "searches"], name_check: ["name check", "name checks"] };
+  const unitCount = (n, unit) => `${n} ${UNIT_NAMES[unit][Number(n) === 1 ? 0 : 1]}`;
+  const unitDay = (iso) => {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  };
+  const unitTime = (iso) => {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  };
+  // How much of a unit in use is left, in words, never a number (as the account page says it).
+  const unitLeftWords = (left) => (left === null || left === undefined) ? "" : left <= 0 ? "used up" : left < 0.2 ? "nearly used up" : "";
+
+  function unitsSummary(u) {
+    const n = (b) => Number((b || {}).left) || 0;
+    const parts = [`${unitCount(n(u.search), "search")} · ${unitCount(n(u.name_check), "name_check")}`];
+    const plan = [];
+    if (u.search && u.search.plan_left != null) plan.push(unitCount(Number(u.search.plan_left) || 0, "search"));
+    if (u.name_check && u.name_check.plan_left != null) plan.push(unitCount(Number(u.name_check.plan_left) || 0, "name_check"));
+    if (plan.length) parts.push(`plan: ${plan.join(", ")} left this period`);
+    return parts.join(" · ");
+  }
+
+  // One line on what a matter's (or a reading's) unit is doing. `short`: the matter card's few words.
+  function unitStateText(info, short) {
+    if (!info) return "";
+    const one = unitCount(1, info.unit);
+    const reading = info.kind === "reading";
+    const left = unitLeftWords(info.left);
+    if (info.state === "none") return short ? `next session uses ${one}` : `The next session on this matter uses ${one}.`;
+    if (info.state === "used_up") return short ? `unit used up · next session uses ${one}`
+      : `This matter's unit is used up. The next session uses ${one}.`;
+    if (info.state === "pending") {
+      return short ? `${one} in use since ${unitDay(info.taken_at)}`
+        : `${reading ? "This reading" : "This matter's first session"} took ${one} on ${unitDay(info.taken_at)} at ${unitTime(info.taken_at)}. `
+          + `If ${reading ? "it" : "that session"} fails before it starts work, the unit is given back.`;
+    }
+    const until = reading ? `${unitTime(info.covers_until)}` : unitDay(info.covers_until);
+    if (short) return left ? `unit ${left}` : `covered until ${until}`;
+    return `${reading ? "This reading" : "This matter"} is covered by ${one} taken on ${unitDay(info.taken_at)}: `
+      + `${reading ? "it runs" : "its sessions run"} without another unit until ${until}${left ? `. The unit is ${left}` : ""}.`;
+  }
+
+  // What a unit gives, and what is in use now: the body of the "What units give you" dialog.
+  function unitsExplained(u, matterName) {
+    const out = [];
+    out.push(el("h3", "", "What a unit gives you"));
+    out.push(el("ul", "",
+      el("li", "", el("b", "", "1 search"), ": one invention matter, with every session on it for 30 days and up to 50 patent searches. "
+        + "Or one reading of a document or repository: up to 15 searches, within 6 hours."),
+      el("li", "", el("b", "", "1 name check"), ": one name-check matter, with every session on it for 30 days."),
+      el("li", "", "The first session on a matter takes its unit. Later sessions on it take nothing until the date shown under In use now."),
+      // Not "Anteriora says so before": the app says it as the next session starts, after the unit is taken (lead, 16 Nov).
+      el("li", "", "Each unit also has a limit on how much work it covers. If a matter reaches it, the next session takes another unit."),
+      el("li", "", "A session that fails before it starts work gives its unit back, up to 3 times in 30 days."),
+      el("li", "", u && u.plan ? "Units you buy do not expire. A plan's units start again each period and do not carry over."
+        : "Units you buy do not expire.")));
+    if (u && u.billing === "units") {
+      out.push(el("h3", "", "In use now"));
+      const open = u.open || [];
+      if (!open.length) out.push(el("p", "sub", "No unit is in use right now."));
+      else {
+        out.push(el("ul", "", ...open.map((o) => {
+          const what = o.matter ? (matterName ? matterName(o.matter) : o.matter)
+            : o.kind === "reading" ? "A document or repository reading" : "A matter not found in this copy of Anteriora";
+          const left = unitLeftWords(o.left);
+          const when = left ? left : o.kind === "reading" ? `covered until ${unitTime(o.covers_until)}` : `covered until ${unitDay(o.covers_until)}`;
+          return el("li", "", el("b", "", what), ` · ${unitCount(1, o.unit)} · ${when}`);
+        })));
+      }
+      out.push(el("h3", "", "Left on this account"));
+      out.push(el("p", "", unitsSummary(u)));
+    }
+    return out;
+  }
+
+  // "1 search in use", "2 name checks in use", or "3 in use" when both kinds are (lead, 16 Nov: it needs a noun).
+  function inUseText(open) {
+    const list = open || [];
+    if (!list.length) return "";
+    const kinds = new Set(list.map((o) => o.unit));
+    return kinds.size === 1 ? `${unitCount(list.length, list[0].unit)} in use` : `${list.length} in use`;
+  }
+
+  return { el, clear, inline, markdown, renderCheck, unitsSummary, unitStateText, unitsExplained, unitCount, inUseText };
 })();

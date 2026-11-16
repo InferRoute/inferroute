@@ -6,7 +6,7 @@
 "use strict";
 
 (() => {
-  const { el, clear, markdown, renderCheck } = window.ProbantUI;
+  const { el, clear, markdown, renderCheck, unitsSummary, unitStateText, unitsExplained, inUseText } = window.ProbantUI;
   const $ = (id) => document.getElementById(id);
   const KEY_STORE = "probant-home-key";
 
@@ -109,21 +109,37 @@
     unitsAsked = api("/api/units").then((u) => { units = u; paintUnits(); return u; }).catch(() => null);
     return unitsAsked;
   }
-  function unitsText(u) {
-    const n = (b) => Number((b || {}).left) || 0;
-    const parts = [`Units: ${plural(n(u.search), "search", "searches")} · ${plural(n(u.name_check), "name check", "name checks")}`];
-    const plan = [];
-    if (u.search && u.search.plan_left != null) plan.push(plural(Number(u.search.plan_left) || 0, "search", "searches"));
-    if (u.name_check && u.name_check.plan_left != null) plan.push(plural(Number(u.name_check.plan_left) || 0, "name check", "name checks"));
-    if (plan.length) parts.push(`Plan: ${plan.join(", ")} left`);
-    return parts.join(" · ");
+  // The local names of the matters on this computer, for "In use now" (the server matched each unit to a matter id).
+  let matterNames = {};
+  const nameOfMatter = (id) => matterNames[id] || String(id).replace(/^Personal\//, "");
+  function explainUnits() {
+    dialog("What units give you", unitsExplained(units, nameOfMatter), [
+      button("Buy units", "ghost", () => openLocal("https://anteriora.inferroute.ai/account/buy")),
+      button("Close", "primary", closeDialog)]);
   }
   function paintUnits() {
     const box = $("units");
     clear(box);
-    box.hidden = !unitsOn(units) || !$("nokey").hidden;
+    // The matter cards' and matter page's unit lines show only while billing is on (CSS: body.units-on).
+    document.body.classList.toggle("units-on", unitsOn(units));
+    box.classList.toggle("units-warn", !!units && units.billing === "key");
+    if (!$("nokey").hidden) { box.hidden = true; return; }
+    if (units && units.billing === "key") {
+      // The account service does not take this key for Anteriora: said here, in place of the units, never a blank.
+      box.hidden = false;
+      box.append(el("span", "", "This key is not an Anteriora key, so your units cannot be shown and sessions cannot start. "
+        + "Make one at anteriora.inferroute.ai/account/key, then use Replace key under Settings on the Matters page."), " ",
+        button("Make a key", "link", () => openLocal("https://anteriora.inferroute.ai/account/key")));
+      return;
+    }
+    box.hidden = !unitsOn(units);
     if (box.hidden) return;
-    box.append(el("span", "", unitsText(units)), " · ", button("Buy units", "link", () => openLocal("https://anteriora.inferroute.ai/account/buy")));
+    const inUse = inUseText(units.open);
+    const info = button("ⓘ What units give you", "link", explainUnits);
+    info.setAttribute("aria-label", "What units give you, and which matters are using one");
+    box.append(el("span", "units-left", `Units left: ${unitsSummary(units)}`),
+      inUse ? el("span", "", ` · ${inUse}`) : null, " · ", info, " · ",
+      button("Buy units", "link", () => openLocal("https://anteriora.inferroute.ai/account/buy")));
   }
   const NO_UNITS = {
     search: "You have no searches left. Buy units at anteriora.inferroute.ai/account, then start again.",
@@ -793,6 +809,7 @@
         await api("/api/key", { key: keyInput.value });
         keyInput.value = "";
         toast(replace ? "Key replaced. You can start sessions." : "Key saved. You can start sessions.", "info");
+        refreshUnits();                                 // another key may be another account (or the first Anteriora key)
         done();
       } catch (e) { err.textContent = e.message; save.disabled = false; }
     });
@@ -1006,6 +1023,7 @@
         el("span", "", plural(m.searches, "search", "searches")),
         el("span", "", plural(m.marks, "mark", "marks")),
         m.disclosure_words ? el("span", "", `${m.disclosure_words} words`) : el("span", "warn-text", "no disclosure yet")),
+      m.unit && !m.needs_review ? el("div", "sub unit-state", unitStateText(m.unit, true)) : null,
       live ? el("div", "live-text", "● session open now") : starting ? el("div", "sub", "a session is starting…")
         : el("div", "sub", m.sessions ? `last session ${localTime(m.last_activity)}` : `created ${localTime(m.created_at)}`),
       el("div", "matter-open", "Open this matter →"));
@@ -1025,6 +1043,7 @@
     const refresh = () => renderMatters();
     let data;
     try { data = await api("/api/overview"); } catch (e) { return; }
+    matterNames = Object.fromEntries((data.matters || []).map((m) => [m.id, matterLabel(m)]));
     clear(p);
     p.append(el("div", "page-head", el("h1", "", "Matters"),
       el("p", "sub", "Each matter is one invention, or the names you are considering for a product: its notes, its sessions with the assistant, and the records you keep.")));
@@ -1270,7 +1289,9 @@
     p.append(el("div", "page-head",
       el("h1", "", matterLabel(m)),
       el("p", "sub", isName ? `Name check · created ${localTime(m.created_at)}`
-        : `Date bound ${m.date_bound}${m.pre_filing_default ? " (today's date, until you set the real priority date)" : ""} · created ${localTime(m.created_at)}`)));
+        : `Date bound ${m.date_bound}${m.pre_filing_default ? " (today's date, until you set the real priority date)" : ""} · created ${localTime(m.created_at)}`),
+      m.unit && !m.needs_review ? el("p", "sub unit-state", unitStateText(m.unit, false), " ",
+        button("What units give you", "link", explainUnits)) : null));
     let ix = null;
     if (isName) {
       try { ix = await api("/api/tm-index"); } catch (e) { /* shown below as not installed */ }

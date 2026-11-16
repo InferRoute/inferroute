@@ -454,8 +454,17 @@ h2.section { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; c
 .row.actions { margin: 6px 0 14px; }
 button.link { border: 0; background: none; color: var(--action-text); padding: 0; }
 /* Anteriora units: one quiet line under the top bar, and the note shown instead of starting when none are left. */
-.units-line { max-width: 1040px; margin: 0 auto; padding: 8px 20px 0; text-align: right; color: var(--muted); font-size: 13px; }
-.units-line button.link { font-size: 13px; }
+.units-line { max-width: 1040px; margin: 0 auto; padding: 10px 20px 0; text-align: right; color: var(--ink); font-size: 14px; }
+.units-line .units-left { font-weight: 600; }
+.units-line button.link { font-size: 14px; }
+.units-line.units-warn { text-align: left; }
+.units-line.units-warn > span { display: inline; padding: 6px 10px; border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 4px; line-height: 1.9; }
+.unit-state { display: none; }
+body.units-on .unit-state { display: block; }
+.session-units { padding: 6px 20px; font-size: 13px; color: var(--ink); border-bottom: 1px solid var(--line); background: var(--panel, transparent); }
+.session-units button.link { font-size: 13px; }
+.dialog-body h3 { font-size: 15px; margin: 14px 0 6px; }
+.dialog-body h3:first-child { margin-top: 0; }
 .units-block { margin: 8px 0 0; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--warn);
   border-radius: 6px; background: var(--warn-soft); color: var(--ink); font-size: 14px; line-height: 1.45; }
 .units-block button.link { font-size: 14px; }

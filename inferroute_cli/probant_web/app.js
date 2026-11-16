@@ -29,7 +29,7 @@ function matterName(id) {
     try { key = sessionStorage.getItem(KEY_STORE) || ""; } catch (_) { key = ""; }
   }
 
-  const { el, clear, markdown, renderCheck } = window.ProbantUI;
+  const { el, clear, markdown, renderCheck, unitsSummary, unitStateText, unitsExplained } = window.ProbantUI;
   // ── the Asian list ──
   // On an index carrying the Asian layer, a search also returns its OWN list of CN/JP/KR/TW patent families with no
   // US/EP/WO member, ranked by dense similarity alone (not citation-expanded, not reranked). It is shown BELOW the
@@ -2798,6 +2798,36 @@ function matterName(id) {
     i.style.height = `${Math.min(i.scrollHeight, window.innerHeight * 0.4)}px`;
   }
 
+  // ── This session's unit and the account's units: one line under the header, shown only while billing is on.
+  // A display (probant_home.unit_info): the account service and the relay decide what a session may use.
+  let sessionUnits = null;
+  async function paintSessionUnits() {
+    let got;
+    try { got = await api("/api/unit"); } catch (_) { return; }
+    sessionUnits = got && got.units;
+    const box = $("session-units");
+    clear(box);
+    if (!sessionUnits || sessionUnits.billing !== "units") { box.hidden = true; return; }
+    const info = got.unit && ["pending", "covered", "used_up"].includes(got.unit.state) ? unitStateText(got.unit, false) : "";
+    const more = document.createElement("button");
+    more.type = "button"; more.className = "link"; more.textContent = "ⓘ What units give you";
+    more.addEventListener("click", () => {
+      $("dialog-title").textContent = "What units give you";
+      const body = $("dialog-body");
+      clear(body);
+      for (const n of unitsExplained(sessionUnits)) body.append(n);
+      const actions = $("dialog-actions");
+      clear(actions);
+      const close = document.createElement("button");
+      close.type = "button"; close.className = "primary"; close.textContent = "Close";
+      close.addEventListener("click", () => { $("dialog").hidden = true; showNextDialog(); });
+      actions.append(close);
+      $("dialog").hidden = false;
+    });
+    box.append(info ? el("span", "", `${info} `) : null, el("span", "", `Left on this account: ${unitsSummary(sessionUnits)}.`), " ", more);
+    box.hidden = false;
+  }
+
   async function init() {
     if (!key) { showNoKey(); return; }
     let s;
@@ -2823,6 +2853,8 @@ function matterName(id) {
     $("matter").textContent = matterName(s.matter);
     if (s.date_bound) { $("bound").textContent = s.date_bound; $("bound-wrap").hidden = false; }
     renderTrust(s.trust);
+    paintSessionUnits();
+    setInterval(paintSessionUnits, 120000);            // the unit settles at the end; the account answer is kept a minute
     // A continuation: the home page wrote a first message from the earlier session. It goes in the box for the
     // person to read and edit — nothing is sent until they press Send.
     // A name check started from the dialog: the app sends its first message itself, once, so the founder lands

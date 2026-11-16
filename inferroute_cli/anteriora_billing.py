@@ -52,9 +52,10 @@ GONE = (404, 410)               # settle answers meaning "this permit is not you
 
 
 class BillingError(Exception):
-    def __init__(self, message: str = "", status: int = 0):
+    def __init__(self, message: str = "", status: int = 0, code: str = ""):
         super().__init__(message)
         self.status = status
+        self.code = code                # the site's refusal code (v2 envelope), when it gave one
 
 
 # The site's listed refusal codes (v2 envelope); only these may carry a sentence the app shows as it is.
@@ -242,6 +243,14 @@ def _get(path: str) -> Dict[str, Any]:
     try:
         with _open(req, BALANCE_TIMEOUT) as r:
             got = json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        # The refusal's code, so the home page can say "this is not an Anteriora key" instead of showing nothing.
+        try:
+            err = (json.loads(e.read() or b"{}") or {}).get("error")
+        except (ValueError, AttributeError, OSError):
+            err = None
+        code = err.get("code") if isinstance(err, dict) and isinstance(err.get("code"), str) else ""
+        raise BillingError(str(e), e.code, code if code in SITE_CODES else "")
     except (urllib.error.URLError, OSError, ValueError) as e:     # HTTPError is a URLError
         raise BillingError(str(e), getattr(e, "code", 0) or 0)
     return got if isinstance(got, dict) else {}

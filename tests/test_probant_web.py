@@ -122,6 +122,9 @@ def test_no_route_exposes_shell_model_or_session_commands(client):
                      # Read-only: the documents this matter has opened, served from the recorded archive so
                      # reopening one costs no sealed request. Added 2026-10-01.
                      "/api/documents",
+                     # Read-only: the account's units and this session's unit, for the line under the header.
+                     # Counts and dates only; added 16 Nov.
+                     "/api/unit",
                      "/api/close", "/api/end", "/api/keep-open"}
 
 

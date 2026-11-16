@@ -70,7 +70,10 @@ def test_billing_on_gives_units_left_and_the_plan_allowance_left(home, monkeypat
     assert got["search"] == {"left": 12, "plan_left": 14}          # 15 allowance - 1 used: "1 of 15 used" there
     assert got["name_check"] == {"left": 5, "plan_left": 40}       # nothing used yet this period
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", got["checked_at"])
-    assert set(got) == {"billing", "checked_at", "search", "name_check"}    # nothing else of the answer goes on
+    # Nothing else of the answer goes on; `plan` (a live plan or not) and `open` (units in use, 16 Nov) are derived.
+    assert set(got) == {"billing", "checked_at", "search", "name_check", "plan", "open"}
+    assert got["plan"] is True
+    assert got["open"] == [{"unit": "search", "kind": "matter", "covers_until": "2026-12-12T10:00:00Z", "left": 0.8}]
 
 
 def test_the_seats_are_already_in_the_sites_allowance_and_are_not_counted_twice(home, monkeypatch):
@@ -255,11 +258,26 @@ def _run_units_block(script: str) -> dict:
     block = JS[JS.index("// ── Anteriora units"):JS.index("const localTime")]
     harness = """
 const shown = { toasts: [], line: null, hidden: true };
-const box = { hidden: true, kids: [], append(...k) { this.kids.push(...k); } };
+const classes = () => ({ toggle() {} });
+const box = { hidden: true, kids: [], classList: classes(), append(...k) { this.kids.push(...k); } };
 const $ = (id) => (id === "units" ? box : { hidden: true });
+const document = { body: { classList: classes() } };
+const dialog = () => {}, closeDialog = () => {};
+const button = (label) => ({ tag: "button", label, setAttribute() {} });
+// The shared words, as common.js defines them (16 Nov: the line reads them from there).
+const count = (n, u) => `${n} ${u === "search" ? (n === 1 ? "search" : "searches") : (n === 1 ? "name check" : "name checks")}`;
+const unitsSummary = (u) => {
+  const n = (b) => Number((b || {}).left) || 0;
+  const parts = [`${count(n(u.search), "search")} · ${count(n(u.name_check), "name_check")}`];
+  const plan = [];
+  if (u.search && u.search.plan_left != null) plan.push(count(Number(u.search.plan_left) || 0, "search"));
+  if (u.name_check && u.name_check.plan_left != null) plan.push(count(Number(u.name_check.plan_left) || 0, "name_check"));
+  if (plan.length) parts.push(`plan: ${plan.join(", ")} left this period`);
+  return parts.join(" · ");
+};
+const inUseText = () => "", unitsExplained = () => [];
 const clear = (n) => { n.kids = []; };
 const el = (tag, cls, ...kids) => ({ tag, cls, kids, text: kids.filter((k) => typeof k === "string").join("") });
-const button = (label) => ({ tag: "button", label });
 const openLocal = () => {};
 const toast = (t, l) => shown.toasts.push([l, t]);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -302,7 +320,7 @@ def test_the_line_and_the_pre_session_check_in_node():
   console.log(JSON.stringify(res));
 })();
 """)
-    assert out["line"] == "Units: 12 searches · 5 name checks · Plan: 14 searches left"
+    assert out["line"] == "Units left: 12 searches · 5 name checks · plan: 14 searches left this period"
     assert out["allowSearch"] is True
     assert out["blockedUncovered"] is True
     assert out["msg"] == "You have no searches left. Buy units at anteriora.inferroute.ai/account, then start again."

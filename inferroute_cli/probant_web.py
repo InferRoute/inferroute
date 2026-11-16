@@ -636,6 +636,7 @@ class Bridge:
         # owner-only) so the home page can show it later. Announced on the page; None keeps nothing.
         self.conversation_file = conversation_file
         self.records_dir = records_dir                      # the matter's search records, for mark titles
+        self.unit_client, self.unit_matter = "", ""         # set by start(): whose unit /api/unit shows
         # Last, because it needs records_dir: every reading from every earlier session on this matter,
         # so a document opened today shows what was already written about it rather than claiming none.
         self._load_readings()
@@ -1408,6 +1409,17 @@ class Bridge:
                     # continuation, which is what a second tab would otherwise show.
                     "draft_auto": bool(bridge.autosend_text)}
 
+        @app.get("/api/unit")
+        async def unit():
+            """The account's units and this session's own unit, for the line under the session's header. A display
+            only (probant_home.unit_info); never an error: no answer shows nothing."""
+            from . import probant_home
+            try:
+                return await asyncio.to_thread(probant_home.session_unit, bridge.unit_client, bridge.unit_matter,
+                                               bridge.intake_id)
+            except Exception:                          # noqa: BLE001
+                return {"units": {"billing": "unknown"}, "unit": None}
+
         @app.get("/api/intake/drafts")
         async def intake_drafts():
             if bridge.mode != "intake" or not bridge.intake_id:
@@ -1863,6 +1875,7 @@ async def start(*, probant: Dict[str, Any], session: Any, search_endpoint: Optio
                     records_dir=records_dir(client, name) if client else None,
                     mode=mode, intake_id=str(probant.get("intake") or ""),
                     counters=lambda: conversation_counters(session))
+    bridge.unit_client, bridge.unit_matter = client, name    # the matter whose unit the page shows ("" for a reading)
     from .probant import _irhome
     bridge.turn_log = (_irhome() / "confidential" / "turns" /
                        f"{dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{os.getpid()}.jsonl")

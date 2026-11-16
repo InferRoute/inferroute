@@ -440,6 +440,12 @@ def units_view() -> Dict[str, Any]:
         return {"billing": "off", "checked_at": _utc_now()}
     try:
         got = B.balance(UNITS_TIMEOUT)
+    except B.BillingError as e:
+        # A key the account service does not take for Anteriora (an inferroute.ai key, or none it knows): said on
+        # the page, where the units line would be, instead of an empty space (Henry's test, 16 Nov).
+        if e.code in KEY_CODES:
+            return {"billing": "key", "code": e.code}
+        return {"billing": "unknown"}
     except Exception:                                  # noqa: BLE001 — offline, no key, an older service
         return {"billing": "unknown"}
     if not (override == "1" or got.get("billing") == "units"):
@@ -460,7 +466,170 @@ def units_view() -> Dict[str, Any]:
         cap = count(allowance.get(unit))
         out[unit] = {"left": count(balances.get(unit)),
                      "plan_left": max(0, cap - count(used.get(unit))) if cap else None}
+    out["plan"] = live
+    # The units in use (one per permit the relay still serves), each with the matter on THIS computer it belongs
+    # to when one matches (matched by unit, kind and cover end: the site never sends a permit id). A unit with no
+    # match here is in use on another computer, or by a reading.
+    out["open"] = _open_with_matters(got.get("open"))
     return out
+
+
+KEY_CODES = ("permit_wrong_product", "key_required")
+MATCH_SLACK = 15 * 60                                  # seconds between this computer's and the site's clock of issue
+
+
+def _parse_utc(text: Any) -> Optional[dt.datetime]:
+    try:
+        t = dt.datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
+
+
+def _iso(t: dt.datetime) -> str:
+    return t.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _cover(rec: Dict[str, Any]) -> dt.timedelta:
+    """How long a unit covers what took it, on the site's clock: a reading 6 hours, a matter 30 days. (The client's
+    own lifetime() is 6 hours for an issued permit too: past that an UNSETTLED permit is refunded, not extended.)"""
+    from . import anteriora_billing as B
+    return dt.timedelta(hours=B.ISSUED_HOURS) if rec.get("kind") == "reading" else dt.timedelta(days=B.PERMIT_DAYS)
+
+
+def _clean_open(raw: Any) -> List[Dict[str, Any]]:
+    out = []
+    for o in raw if isinstance(raw, list) else []:
+        if not isinstance(o, dict) or o.get("unit") not in ("search", "name_check"):
+            continue
+        until = _parse_utc(o.get("coversUntil"))
+        if until is None:
+            continue
+        try:
+            left = max(0.0, min(1.0, float(o.get("left"))))
+        except (TypeError, ValueError):
+            left = None
+        out.append({"unit": o["unit"], "kind": "reading" if o.get("kind") == "reading" else "matter",
+                    "covers_until": _iso(until), "left": left})
+    return out
+
+
+def _local_permits() -> List[Dict[str, Any]]:
+    """Every matter on this computer whose record holds a permit: {id, kind, rec}. Records only, no sessions read."""
+    out = []
+    root = S.matters_dir()
+    for cdir in (sorted(root.iterdir()) if root.is_dir() else []):
+        if not cdir.is_dir():
+            continue
+        for f in sorted(cdir.glob("*.json")):
+            if f.name.endswith(".state.json"):
+                continue
+            rec = _json(f)
+            if rec and rec.get("client") and rec.get("matter") and isinstance(rec.get("permit"), dict):
+                out.append({"id": f"{rec['client']}/{rec['matter']}", "rec": rec})
+    return out
+
+
+def _matches(o: Dict[str, Any], rec: Dict[str, Any]) -> bool:
+    from . import anteriora_billing as B
+    p = rec.get("permit") or {}
+    at = _parse_utc(p.get("at"))
+    until = _parse_utc(o.get("covers_until"))
+    if at is None or until is None or o.get("unit") != B.unit_for(rec):
+        return False
+    if (o.get("kind") == "reading") != (rec.get("kind") == "reading"):
+        return False
+    return abs(((at + _cover(rec)) - until).total_seconds()) <= MATCH_SLACK
+
+
+def _open_with_matters(raw: Any) -> List[Dict[str, Any]]:
+    opened = _clean_open(raw)
+    if not opened:
+        return []
+    try:
+        local = _local_permits()
+    except OSError:
+        local = []
+    for o in opened:
+        hit = next((m for m in local if _matches(o, m["rec"])), None)
+        if hit is not None:
+            o["matter"] = hit["id"]
+            local.remove(hit)
+    return opened
+
+
+def unit_info(rec: Dict[str, Any], units: Optional[Dict[str, Any]] = None, account: Optional[str] = None) -> Dict[str, Any]:
+    """What this matter's unit is doing, for the matter card, the matter page and the session page:
+
+      * state "none": no unit covers it; its next session takes one (`unit`);
+      * "pending": its first session took a unit that is not settled yet (kept once the session delivers: a search
+        ran, or the name check's report was written; given back otherwise);
+      * "covered": a delivered unit covers its sessions until `covers_until`; `left` (0..1, from the account
+        service, None when not known) says how much of the unit's searches and AI use remain;
+      * "used_up": its unit's searches are used up; the next session takes a new one.
+
+    `units`: the account's units_view(), when the caller has it (its `open` list gives `left`). A DISPLAY: what a
+    session may use is decided by the site's permit call and the relay's checks (see units_view)."""
+    from . import anteriora_billing as B
+    unit = B.unit_for(rec)
+    out: Dict[str, Any] = {"unit": unit, "kind": "reading" if rec.get("kind") == "reading" else "matter", "state": "none"}
+    p = rec.get("permit") if isinstance(rec.get("permit"), dict) else None
+    if p is None:
+        return out
+    at = _parse_utc(p.get("at"))
+    if p.get("used_up"):
+        out["state"] = "used_up"
+        return out
+    if at is None or not unit_covered(rec, account):
+        return out
+    out["taken_at"] = _iso(at)
+    out["covers_until"] = _iso(at + _cover(rec))
+    out["state"] = "pending" if p.get("state") == "issued" else "covered"
+    for o in (units or {}).get("open") or []:
+        if _matches(o, rec):
+            out["left"] = o.get("left")
+            out["covers_until"] = o["covers_until"]           # the site's clock decides
+            break
+    return out
+
+
+_units_cache: Dict[str, Any] = {"at": 0.0, "view": None}
+_units_cache_lock = threading.Lock()
+
+
+def units_cached(max_age: float = UNITS_TTL) -> Dict[str, Any]:
+    """units_view(), asked of the account service at most once per `max_age` seconds in this process."""
+    with _units_cache_lock:
+        if _units_cache["view"] is not None and time.monotonic() - _units_cache["at"] < max_age:
+            return _units_cache["view"]
+    try:
+        view = units_view()
+    except Exception:                                  # noqa: BLE001 — a display never fails its page
+        view = {"billing": "unknown"}
+    with _units_cache_lock:
+        _units_cache.update(at=time.monotonic(), view=view)
+    return view
+
+
+def forget_units() -> None:
+    with _units_cache_lock:
+        _units_cache.update(at=0.0, view=None)
+
+
+def session_unit(client: str, matter: str, intake_id: str = "") -> Dict[str, Any]:
+    """For the session page: the account's units and this session's unit (a matter's, or a reading's)."""
+    from . import anteriora_billing as B
+    units = units_cached()
+    try:
+        if client:
+            rec = S.load_record(client, matter)
+        elif intake_id:
+            rec = dict(B.load_reading(intake_id), kind="reading")
+        else:
+            rec = None
+    except Exception:                                  # noqa: BLE001
+        rec = None
+    return {"units": units, "unit": unit_info(rec, units) if rec else None}
 
 
 def unit_covered(rec: Dict[str, Any], account: Optional[str] = None) -> bool:
@@ -487,6 +656,7 @@ def list_matters() -> List[Dict[str, Any]]:
     out = []
     root = S.matters_dir()
     from . import anteriora_billing as B
+    units = _units_cache["view"]                       # the last answer, if any: a matter list never waits on it
     try:
         account = B._account_tag()
     except Exception:                                  # noqa: BLE001
@@ -511,6 +681,7 @@ def list_matters() -> List[Dict[str, Any]]:
                         "marks": len(marks), "last_activity": sessions[0]["started_at"] if sessions else rec.get("created_at"),
                         "disclosure_words": disclosure_info(ws)["disclosure_words"] if ws.is_dir() else 0,
                         "unit_covered": unit_covered(rec, account),
+                        "unit": unit_info(rec, units, account),
                         **({"names": _names_of(ws), "report_at": _report_at(ws)} if rec.get("kind") == "name" else {})})
     out.sort(key=lambda m: str(m.get("last_activity") or ""), reverse=True)
     return out
@@ -1234,6 +1405,8 @@ class Home:
                 except Exception:                      # noqa: BLE001 — the page must never fail on this
                     view = {"billing": "unknown"}
                 home.units = (time.monotonic(), view)
+                with _units_cache_lock:                # the matter cards' "left" reads the last answer
+                    _units_cache.update(at=time.monotonic(), view=view)
                 return view
 
         @app.get("/api/key")
@@ -1257,6 +1430,7 @@ class Home:
                 return problem("Could not reach InferRoute to check the key, so it was not saved. Check the connection and try again.", 502)
             await asyncio.to_thread(config.save, given, config.load().api_url)
             home.units = None                          # another key may be another account
+            forget_units()
             return {"ok": True, **key_status()}
 
         @app.post("/api/matters")
@@ -1417,6 +1591,7 @@ class Home:
                     "needs_review": bool(rec.get("needs_review")), "intake_origin": rec.get("intake_origin"),
                     "pre_filing_default": bool(rec.get("pre_filing_default")), "created_at": rec.get("created_at"),
                     "unit_covered": unit_covered(rec),
+                    "unit": unit_info(rec, _units_cache["view"]),
                     "disclosure": disclosure_info(ws) if ws.is_dir() else {"folder": str(ws), "files": [], "disclosure_words": 0},
                     "sessions": list_sessions(client, matter), "exports": exports, "marks": matter_marks(client, matter),
                     "running": home.launches.view(running) if running else None}

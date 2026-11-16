@@ -158,6 +158,11 @@ def _wake_request(wake: str) -> Dict[str, Any]:
         if e.code == 401:
             return {"ok": False, "reason": "InferRoute did not accept the key saved on this computer, so the search "
                                            "machine was not started. Write to support@inferroute.ai."}
+        if e.code == 402:
+            # The wake service starts the machine only for an account that can run a search (16 Nov).
+            return {"ok": False, "reason": "Patent search needs a search unit on your account, so the search machine "
+                                           "was not started. Buy one at anteriora.inferroute.ai/account/buy, then "
+                                           "start patent search again."}
         return {"ok": False, "reason": "The request to start the search machine did not go through. Try again in a "
                                        "minute; if it keeps failing, write to support@inferroute.ai."}
     except Exception:                                       # noqa: BLE001

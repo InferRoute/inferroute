@@ -1336,6 +1336,19 @@ def test_the_start_request_carries_the_saved_key_to_the_wake_service_only(monkey
     assert not out["ok"] and "no Anteriora key" in out["reason"] and seen == {}
 
 
+def test_a_wake_refused_for_no_search_unit_says_how_to_get_one(monkeypatch):
+    """ir-search-wake answers 402 to an account that may not start the machine (wake/permit-required, Henry's C)."""
+    import io, urllib.error
+    from inferroute_cli import config, probant_home as H
+    monkeypatch.setattr(config, "load", lambda: config.Credentials(api_key="k", api_url="https://api.inferroute.ai"))
+
+    def refuse(req, timeout=0):
+        raise urllib.error.HTTPError(req.full_url, 402, "Payment Required", {}, io.BytesIO(b"{}"))
+    monkeypatch.setattr(H._NO_REDIRECT, "open", refuse)
+    out = H._wake_request("https://wake.inferroute.ai")
+    assert not out["ok"] and "needs a search unit" in out["reason"] and "anteriora.inferroute.ai/account/buy" in out["reason"]
+
+
 def test_the_wake_status_is_reduced_to_what_the_page_shows(monkeypatch):
     from inferroute_cli import probant_home as H
 

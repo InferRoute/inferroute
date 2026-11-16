@@ -185,3 +185,9 @@ def test_the_explanation_says_what_the_app_does_when_a_unit_runs_out():
     assert "If a matter reaches it, the next session takes another unit." in block
     assert "says so before" not in block.replace("// Not \"Anteriora says so before\"", "")
     assert "checking its names again" not in block
+
+
+def test_the_dialog_promises_what_the_pricing_page_does():
+    src = COMMON.read_text()
+    assert "up to 25 patent searches" in src and "up to 50" not in src
+    assert "Or one reading of a document or repository, within 6 hours." in src and "up to 15 searches" not in src

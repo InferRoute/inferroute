@@ -143,7 +143,7 @@ window.ProbantUI = (() => {
   // ── Anteriora units: the words both pages use (one place, so the home page, the matter page and the session page
   // never say different things). The rules are the account service's (site-product lib/anteriora/units.ts and
   // relay.ts): one unit per matter, covering its sessions for 30 days; one search per reading, for 6 hours; a search
-  // unit's patent searches are capped (50 for a matter, 15 for a reading); a session that fails before it starts work
+  // unit covers up to 25 patent searches for a matter (the pricing page's promise; the enforced cap is at least that); a session that fails before it starts work
   // gives its unit back, up to 3 times in 30 days; bought units do not expire. A DISPLAY: what a session may use is
   // decided by the account service and the relay, never by these words.
   const UNIT_NAMES = { search: ["search", "searches"], name_check: ["name check", "name checks"] };
@@ -194,8 +194,9 @@ window.ProbantUI = (() => {
     const out = [];
     out.push(el("h3", "", "What a unit gives you"));
     out.push(el("ul", "",
-      el("li", "", el("b", "", "1 search"), ": one invention matter, with every session on it for 30 days and up to 50 patent searches. "
-        + "Or one reading of a document or repository: up to 15 searches, within 6 hours."),
+      // The count is the pricing page's promise (lead, 16 Nov): the enforced cap is at least that; a reading's has no count.
+      el("li", "", el("b", "", "1 search"), ": one invention matter, with every session on it for 30 days and up to 25 patent searches. "
+        + "Or one reading of a document or repository, within 6 hours."),
       el("li", "", el("b", "", "1 name check"), ": one name-check matter, with every session on it for 30 days."),
       el("li", "", "The first session on a matter takes its unit. Later sessions on it take nothing until the date shown under In use now."),
       // Not "Anteriora says so before": the app says it as the next session starts, after the unit is taken (lead, 16 Nov).

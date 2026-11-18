@@ -220,7 +220,9 @@ def test_the_page_words_and_the_buy_link():
     block = JS[JS.index("// ── Anteriora units"):JS.index("const localTime")]
     assert '"You have no searches left. Buy units at anteriora.inferroute.ai/account, then start again."' in block
     assert '"You have no name checks left. Buy units at anteriora.inferroute.ai/account, then start again."' in block
-    assert block.count('button("Buy units", "link", () => openLocal("https://anteriora.inferroute.ai/account/buy"))') == 2
+    # the no-units note's link, and the units dialog's main button (17 Nov: the bar's button opens the dialog)
+    assert block.count('button("Buy units", "link", () => openLocal("https://anteriora.inferroute.ai/account/buy"))') == 1
+    assert block.count('button("Buy units", "primary", () => openLocal("https://anteriora.inferroute.ai/account/buy"))') == 1
     assert 'u.billing === "units"' in block                   # "off" and "unknown" show nothing
     assert 'id="units"' in (STATIC / "home.html").read_text()
     assert "inferroute.ai/anteriora" not in JS
@@ -260,7 +262,8 @@ def _run_units_block(script: str) -> dict:
 const shown = { toasts: [], line: null, hidden: true };
 const classes = () => ({ toggle() {} });
 const box = { hidden: true, kids: [], classList: classes(), append(...k) { this.kids.push(...k); } };
-const $ = (id) => (id === "units" ? box : { hidden: true });
+const chip = { hidden: true, text: "", classList: classes(), addEventListener() {} };
+const $ = (id) => (id === "units" ? box : id === "units-chip" ? chip : { hidden: true });
 const document = { body: { classList: classes() } };
 const dialog = () => {}, closeDialog = () => {};
 const button = (label) => ({ tag: "button", label, setAttribute() {} });
@@ -276,6 +279,7 @@ const unitsSummary = (u) => {
   return parts.join(" · ");
 };
 const inUseText = () => "", unitsExplained = () => [];
+const fillUnitsChip = (b, u) => { b.text = unitsSummary(u); return b; };
 const clear = (n) => { n.kids = []; };
 const el = (tag, cls, ...kids) => ({ tag, cls, kids, text: kids.filter((k) => typeof k === "string").join("") });
 const openLocal = () => {};
@@ -295,7 +299,7 @@ def test_the_line_and_the_pre_session_check_in_node():
   const res = {};
   answer = { billing: "units", search: { left: 12, plan_left: 14 }, name_check: { left: 5, plan_left: null } };
   await refreshUnits();
-  res.line = box.hidden ? null : box.kids[0].text;
+  res.line = chip.hidden ? null : chip.text;
   res.allowSearch = await unitsAllow("search", false, () => {});
   answer = { billing: "units", search: { left: 0, plan_left: 0 }, name_check: { left: 1, plan_left: null } };
   await refreshUnits();
@@ -315,12 +319,12 @@ def test_the_line_and_the_pre_session_check_in_node():
   for (const b of ["off", "unknown"]) {
     answer = { billing: b };
     await refreshUnits();
-    res[b] = { hidden: box.hidden, starts: await unitsAllow("search", false, () => {}) };
+    res[b] = { hidden: box.hidden && chip.hidden, starts: await unitsAllow("search", false, () => {}) };
   }
   console.log(JSON.stringify(res));
 })();
 """)
-    assert out["line"] == "Units left: 12 searches · 5 name checks · plan: 14 searches left this period"
+    assert out["line"] == "12 searches · 5 name checks · plan: 14 searches left this period"   # the stub's words
     assert out["allowSearch"] is True
     assert out["blockedUncovered"] is True
     assert out["msg"] == "You have no searches left. Buy units at anteriora.inferroute.ai/account, then start again."

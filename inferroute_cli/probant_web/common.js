@@ -169,6 +169,26 @@ window.ProbantUI = (() => {
     return parts.join(" · ");
   }
 
+  // The units in the top bar (Henry, 17 Nov: the line under the bar looked tacked on). One button: the counts in bold,
+  // a few muted words after them (what is in use, or this session's unit), and it opens the dialog that says the rest.
+  // A plan's units this period count as left here, as they do when a session starts; the dialog splits them out.
+  // `only`: the one kind of unit a session page uses. Fills `btn` (an existing button) and returns it.
+  function fillUnitsChip(btn, u, sub, only) {
+    const n = (k) => (Number((u[k] || {}).left) || 0) + (Number((u[k] || {}).plan_left) || 0);
+    const kinds = only ? [only] : ["search", "name_check"];
+    clear(btn);
+    const empty = kinds.every((k) => n(k) <= 0);
+    btn.classList.toggle("units-chip-empty", empty);
+    if (empty) btn.append(el("b", "", only ? `No ${UNIT_NAMES[only][1]} left` : "No units left"));
+    // "left" once, after the last count: "29 searches left" can't be read as this session's searches (17 Nov).
+    else kinds.forEach((k, i) => btn.append(i ? el("span", "units-sep", " · ") : "", el("b", "", String(n(k))),
+      ` ${UNIT_NAMES[k][n(k) === 1 ? 0 : 1]}${i === kinds.length - 1 ? " left" : ""}`));
+    if (sub) btn.append(el("span", "units-sub", ` · ${sub}`));
+    btn.title = "Your units: what is left, what is in use, and what a unit gives you";
+    btn.setAttribute("aria-label", `Units: ${btn.textContent}. Open for details.`);
+    return btn;
+  }
+
   // One line on what a matter's (or a reading's) unit is doing. `short`: the matter card's few words.
   function unitStateText(info, short) {
     if (!info) return "";
@@ -189,9 +209,30 @@ window.ProbantUI = (() => {
       + `${reading ? "it runs" : "its sessions run"} without another unit until ${until}${left ? `. The unit is ${left}` : ""}.`;
   }
 
+  // What the account has: left, then in use. The top of the units dialog.
+  function unitsState(u, matterName) {
+    const out = [];
+    out.push(el("h3", "", "Left on this account"));
+    out.push(el("p", "", unitsSummary(u)));
+    out.push(el("h3", "", "In use now"));
+    const open = u.open || [];
+    if (!open.length) out.push(el("p", "sub", "No unit is in use right now."));
+    else {
+      out.push(el("ul", "", ...open.map((o) => {
+        const what = o.matter ? (matterName ? matterName(o.matter) : o.matter)
+          : o.kind === "reading" ? "A document or repository reading" : "A matter not found in this copy of Anteriora";
+        const left = unitLeftWords(o.left);
+        const when = left ? left : o.kind === "reading" ? `covered until ${unitTime(o.covers_until)}` : `covered until ${unitDay(o.covers_until)}`;
+        return el("li", "", el("b", "", what), ` · ${unitCount(1, o.unit)} · ${when}`);
+      })));
+    }
+    return out;
+  }
+
   // What a unit gives, and what is in use now: the body of the "What units give you" dialog.
   function unitsExplained(u, matterName) {
     const out = [];
+    if (u && u.billing === "units") out.push(...unitsState(u, matterName));
     out.push(el("h3", "", "What a unit gives you"));
     out.push(el("ul", "",
       // The count is the pricing page's promise (lead, 16 Nov): the enforced cap is at least that; a reading's has no count.
@@ -204,22 +245,6 @@ window.ProbantUI = (() => {
       el("li", "", "A session that fails before it starts work gives its unit back, up to 3 times in 30 days."),
       el("li", "", u && u.plan ? "Units you buy do not expire. A plan's units start again each period and do not carry over."
         : "Units you buy do not expire.")));
-    if (u && u.billing === "units") {
-      out.push(el("h3", "", "In use now"));
-      const open = u.open || [];
-      if (!open.length) out.push(el("p", "sub", "No unit is in use right now."));
-      else {
-        out.push(el("ul", "", ...open.map((o) => {
-          const what = o.matter ? (matterName ? matterName(o.matter) : o.matter)
-            : o.kind === "reading" ? "A document or repository reading" : "A matter not found in this copy of Anteriora";
-          const left = unitLeftWords(o.left);
-          const when = left ? left : o.kind === "reading" ? `covered until ${unitTime(o.covers_until)}` : `covered until ${unitDay(o.covers_until)}`;
-          return el("li", "", el("b", "", what), ` · ${unitCount(1, o.unit)} · ${when}`);
-        })));
-      }
-      out.push(el("h3", "", "Left on this account"));
-      out.push(el("p", "", unitsSummary(u)));
-    }
     return out;
   }
 
@@ -231,5 +256,5 @@ window.ProbantUI = (() => {
     return kinds.size === 1 ? `${unitCount(list.length, list[0].unit)} in use` : `${list.length} in use`;
   }
 
-  return { el, clear, inline, markdown, renderCheck, unitsSummary, unitStateText, unitsExplained, unitCount, inUseText };
+  return { el, clear, inline, markdown, renderCheck, unitsSummary, unitStateText, unitsExplained, unitCount, inUseText, fillUnitsChip };
 })();

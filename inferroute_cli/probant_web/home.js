@@ -6,7 +6,7 @@
 "use strict";
 
 (() => {
-  const { el, clear, markdown, renderCheck, unitsSummary, unitStateText, unitsExplained, inUseText } = window.ProbantUI;
+  const { el, clear, markdown, renderCheck, unitsSummary, unitStateText, unitsExplained, inUseText, fillUnitsChip } = window.ProbantUI;
   const $ = (id) => document.getElementById(id);
   const KEY_STORE = "probant-home-key";
 
@@ -98,7 +98,7 @@
     }
   }
 
-  // ── Anteriora units: what the account has left, one line under the top bar ──
+  // ── Anteriora units: what the account has left, a button in the top bar (a line under it only for a wrong key) ──
   // Asked of this computer's server (which asks the account service at most once a minute). Shown only when
   // billing is on; "off" or no answer shows nothing. Never awaited by a page render: the line fills in when the
   // answer comes. The same answer lets a session start say "no searches left" before anything starts; the
@@ -116,33 +116,31 @@
   let matterNames = {};
   const nameOfMatter = (id) => matterNames[id] || String(id).replace(/^Personal\//, "");
   function explainUnits() {
-    dialog("What units give you", unitsExplained(units, nameOfMatter), [
-      button("Buy units", "ghost", () => openLocal("https://anteriora.inferroute.ai/account/buy")),
-      button("Close", "primary", closeDialog)]);
+    dialog("Your units", unitsExplained(units, nameOfMatter), [
+      button("Close", "ghost", closeDialog),
+      button("Buy units", "primary", () => openLocal("https://anteriora.inferroute.ai/account/buy"))]);
   }
+  let chipWired = false;
   function paintUnits() {
-    const box = $("units");
+    const box = $("units"), chip = $("units-chip");
     clear(box);
+    if (!chipWired && chip.addEventListener) { chip.addEventListener("click", explainUnits); chipWired = true; }
     // The matter cards' and matter page's unit lines show only while billing is on (CSS: body.units-on).
     document.body.classList.toggle("units-on", unitsOn(units));
     box.classList.toggle("units-warn", !!units && units.billing === "key");
-    if (!$("nokey").hidden) { box.hidden = true; return; }
+    box.hidden = true;
+    chip.hidden = !unitsOn(units) || !$("nokey").hidden;
+    if (!$("nokey").hidden) return;
     if (units && units.billing === "key") {
-      // The account service does not take this key for Anteriora: said here, in place of the units, never a blank.
+      // The account service does not take this key for Anteriora: said under the bar, in place of the units, never a blank.
       box.hidden = false;
       box.append(el("span", "", "This key is not an Anteriora key, so your units cannot be shown and sessions cannot start. "
         + "Make one at anteriora.inferroute.ai/account/key, then use Replace key under Settings on the Matters page."), " ",
         button("Make a key", "link", () => openLocal("https://anteriora.inferroute.ai/account/key")));
       return;
     }
-    box.hidden = !unitsOn(units);
-    if (box.hidden) return;
-    const inUse = inUseText(units.open);
-    const info = button("ⓘ What units give you", "link", explainUnits);
-    info.setAttribute("aria-label", "What units give you, and which matters are using one");
-    box.append(el("span", "units-left", `Units left: ${unitsSummary(units)}`),
-      inUse ? el("span", "", ` · ${inUse}`) : null, " · ", info, " · ",
-      button("Buy units", "link", () => openLocal("https://anteriora.inferroute.ai/account/buy")));
+    if (chip.hidden) return;
+    fillUnitsChip(chip, units, inUseText(units.open));
   }
   const NO_UNITS = {
     search: "You have no searches left. Buy units at anteriora.inferroute.ai/account, then start again.",
@@ -1294,7 +1292,7 @@
       el("p", "sub", isName ? `Name check · created ${localTime(m.created_at)}`
         : `Date bound ${m.date_bound}${m.pre_filing_default ? " (today's date, until you set the real priority date)" : ""} · created ${localTime(m.created_at)}`),
       m.unit && !m.needs_review ? el("p", "sub unit-state", unitStateText(m.unit, false), " ",
-        button("What units give you", "link", explainUnits)) : null));
+        button("About units", "link", explainUnits)) : null));
     let ix = null;
     if (isName) {
       try { ix = await api("/api/tm-index"); } catch (e) { /* shown below as not installed */ }
@@ -2592,7 +2590,7 @@
     stopWatching();
     closeDialog();
     for (const t of Array.from(shownToasts.values())) { clearTimeout(t.timer); t.drop(); }
-    for (const id of ["nav", "units", "read-document", "read-repo", "new-matter", "quit"]) $(id).hidden = true;
+    for (const id of ["nav", "units", "units-chip", "read-document", "read-repo", "new-matter", "quit"]) $(id).hidden = true;
     legalFooter().hidden = true;
     const page = $("page");
     clear(page);

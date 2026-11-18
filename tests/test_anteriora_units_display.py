@@ -169,7 +169,7 @@ def test_the_words_for_each_state():
 
 def test_the_explanation_never_shows_a_permit_id_or_a_count_of_what_is_left():
     src = COMMON.read_text()
-    block = src[src.index("function unitsExplained"):src.index("return { el, clear")]
+    block = src[src.index("function unitsState"):src.index("return { el, clear")]
     assert "permit" not in block.lower().replace("// ", "")
     assert "o.left)" in block and "Math.round" not in block      # left is only ever said in words
 
@@ -191,3 +191,52 @@ def test_the_dialog_promises_what_the_pricing_page_does():
     src = COMMON.read_text()
     assert "up to 25 patent searches" in src and "up to 50" not in src
     assert "Or one reading of a document or repository, within 6 hours." in src and "up to 15 searches" not in src
+
+
+def _js_dom(expr):
+    """_js with a fake DOM that has text, classes and attributes: enough for fillUnitsChip."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    dom = """
+const mkNode = (tag) => {
+  const n = { tag, children: [], cls: new Set(), attrs: {}, title: "",
+    append(...c) { for (const x of c) if (x !== "" && x != null) this.children.push(typeof x === "string" ? { text: x } : x); },
+    get firstChild() { return this.children[0] || null; },
+    removeChild(c) { this.children.splice(this.children.indexOf(c), 1); },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    get textContent() { return this.text !== undefined ? this.text : this.children.map((c) => c.textContent !== undefined ? c.textContent : c.text).join(""); },
+    set textContent(v) { this.children = [{ text: String(v) }]; },
+  };
+  n.classList = { toggle: (c, on) => (on ? n.cls.add(c) : n.cls.delete(c)), contains: (c) => n.cls.has(c), add: (c) => n.cls.add(c) };
+  Object.defineProperty(n, "className", { set(v) { for (const c of String(v).split(" ")) if (c) n.cls.add(c); } });
+  return n;
+};
+const window = {};
+const document = { createElement: mkNode, createTextNode: (t) => ({ text: t }), createDocumentFragment: () => mkNode("frag") };
+"""
+    src = dom + COMMON.read_text() + f"\nconst U = window.ProbantUI;\nconsole.log(JSON.stringify({expr}));"
+    out = subprocess.run([node, "-e", src], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_the_units_button_in_the_top_bar():
+    """17 Nov (Henry: the line under the bar looked odd): one button in the bar on both pages, the counts in bold,
+    plan units counted as left, amber only when nothing is left; a session page names only its own kind of unit."""
+    got = _js_dom("""(() => {
+      const mk = () => document.createElement('button');
+      const a = U.fillUnitsChip(mk(), {search: {left: 29}, name_check: {left: 1, plan_left: 2}}, '2 in use');
+      const b = U.fillUnitsChip(mk(), {search: {left: 0}, name_check: {left: 0}}, '');
+      const c = U.fillUnitsChip(mk(), {search: {left: 1}, name_check: {left: 0}}, 'covered until 15 Dec', 'search');
+      const d = U.fillUnitsChip(mk(), {search: {left: 4}, name_check: {left: 0}}, '', 'name_check');
+      return [a.textContent, a.classList.contains('units-chip-empty'), b.textContent, b.classList.contains('units-chip-empty'),
+              c.textContent, d.textContent];
+    })()""")
+    assert got == ["29 searches · 3 name checks left · 2 in use", False, "No units left", True,
+                   "1 search left · covered until 15 Dec", "No name checks left"]
+    for page in ("home.html", "index.html"):
+        html = (COMMON.parent / page).read_text()
+        top = html[html.index('<header class="top">'):html.index("</header>")]
+        assert 'id="units-chip"' in top, page
+    assert "session-units" not in (COMMON.parent / "index.html").read_text()

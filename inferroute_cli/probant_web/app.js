@@ -29,7 +29,7 @@ function matterName(id) {
     try { key = sessionStorage.getItem(KEY_STORE) || ""; } catch (_) { key = ""; }
   }
 
-  const { el, clear, markdown, renderCheck, unitsSummary, unitStateText, unitsExplained } = window.ProbantUI;
+  const { el, clear, markdown, renderCheck, unitStateText, unitsExplained, fillUnitsChip } = window.ProbantUI;
   // ── the Asian list ──
   // On an index carrying the Asian layer, a search also returns its OWN list of CN/JP/KR/TW patent families with no
   // US/EP/WO member, ranked by dense similarity alone (not citation-expanded, not reranked). It is shown BELOW the
@@ -2798,34 +2798,39 @@ function matterName(id) {
     i.style.height = `${Math.min(i.scrollHeight, window.innerHeight * 0.4)}px`;
   }
 
-  // ── This session's unit and the account's units: one line under the header, shown only while billing is on.
+  // ── This session's unit and the account's units: a button in the top bar, shown only while billing is on
+  // (Henry, 17 Nov: in the bar, not a line under it). It names the kind of unit this session uses and how many are left,
+  // then this matter's state in muted words; it opens the dialog with the whole story.
   // A display (probant_home.unit_info): the account service and the relay decide what a session may use.
-  let sessionUnits = null;
+  let sessionUnits = null, sessionUnit = null, chipWired = false;
+  function explainSessionUnits() {
+    $("dialog-title").textContent = "Your units";
+    const body = $("dialog-body");
+    clear(body);
+    const long = sessionUnit && ["pending", "covered", "used_up"].includes(sessionUnit.state) ? unitStateText(sessionUnit, false) : "";
+    if (long) body.append(el("h3", "", "This session"), el("p", "", long));
+    for (const n of unitsExplained(sessionUnits)) body.append(n);
+    body.append(el("p", "sub", "To buy units, use Buy units on the Matters page, or go to anteriora.inferroute.ai/account/buy."));
+    const actions = $("dialog-actions");
+    clear(actions);
+    const close = document.createElement("button");
+    close.type = "button"; close.className = "primary"; close.textContent = "Close";
+    close.addEventListener("click", () => { $("dialog").hidden = true; showNextDialog(); });
+    actions.append(close);
+    $("dialog").hidden = false;
+  }
   async function paintSessionUnits() {
     let got;
     try { got = await api("/api/unit"); } catch (_) { return; }
     sessionUnits = got && got.units;
-    const box = $("session-units");
-    clear(box);
-    if (!sessionUnits || sessionUnits.billing !== "units") { box.hidden = true; return; }
-    const info = got.unit && ["pending", "covered", "used_up"].includes(got.unit.state) ? unitStateText(got.unit, false) : "";
-    const more = document.createElement("button");
-    more.type = "button"; more.className = "link"; more.textContent = "ⓘ What units give you";
-    more.addEventListener("click", () => {
-      $("dialog-title").textContent = "What units give you";
-      const body = $("dialog-body");
-      clear(body);
-      for (const n of unitsExplained(sessionUnits)) body.append(n);
-      const actions = $("dialog-actions");
-      clear(actions);
-      const close = document.createElement("button");
-      close.type = "button"; close.className = "primary"; close.textContent = "Close";
-      close.addEventListener("click", () => { $("dialog").hidden = true; showNextDialog(); });
-      actions.append(close);
-      $("dialog").hidden = false;
-    });
-    box.append(info ? el("span", "", `${info} `) : null, el("span", "", `Left on this account: ${unitsSummary(sessionUnits)}.`), " ", more);
-    box.hidden = false;
+    sessionUnit = got && got.unit;
+    const chip = $("units-chip");
+    if (!chipWired) { chip.addEventListener("click", explainSessionUnits); chipWired = true; }
+    if (!sessionUnits || sessionUnits.billing !== "units") { chip.hidden = true; return; }
+    const kind = (sessionUnit && sessionUnit.unit) || (nameSession ? "name_check" : "search");
+    const sub = sessionUnit && ["pending", "covered", "used_up"].includes(sessionUnit.state) ? unitStateText(sessionUnit, true) : "";
+    fillUnitsChip(chip, sessionUnits, sub, kind);
+    chip.hidden = false;
   }
 
   async function init() {

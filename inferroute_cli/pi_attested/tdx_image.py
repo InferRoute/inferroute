@@ -47,7 +47,7 @@ CMDLINE_REQUIRED = ("systemd.volatile=overlay", "systemd.show_status=0", "quiet"
                     "accept_memory=eager", "systemd.import_credentials=no")
 # v13 is RETIRED: this checker accepts v14 only; a v13 image fails row B by name and reaches no level-1 sentence. The
 # verifier keeps v13's wording for reports a v13-era checker produced, never for an image this one checked.
-IMAGE_NAME = "ir-sealed-search-tdx-v19"          # the current release
+IMAGE_NAME = "ir-sealed-search-tdx-v20"          # the current release
 # v15 (8 Nov 2026) adds idle=poll: the guest never halts, which removes the halt exits that show the hypervisor when a
 # vCPU is idle (measured: Google's per-minute cpu/utilization of a v14 box reads idle 0.03 % vs searching 1.26 %; with
 # idle=poll a flat 99.8-99.97 %, shared/qa/2026-11-08/idle-poll-test). NOT removed: per-request bursts of
@@ -62,11 +62,19 @@ IMAGE_NAME = "ir-sealed-search-tdx-v19"          # the current release
 # checked for every image after v17) and the exact side lists (FR first, open_rank/side_lists.py).
 # v19 (12 Nov 2026) keeps v18's command line; the offer carries privacy contract /3 (TDX-true wording) and the build
 # normalises the staged tree's modes and owners.
+# v20 (19 Nov 2026) adds systemd.swap=0: the swap hardening (shared/qa/2026-11-19/swap-gap). The host controls the boot
+# disk's GPT, which attestation does not cover, and v19's gpt-auto generator would enable a host-added swap partition
+# and mount host-added /home, /srv, /var/tmp partitions. v20 closes it in five layers, each checked here for every image
+# after v19 (swap_rules): the token (row B); the host gpt-auto generator absent, swap.target masked, no .swap unit
+# (row "D4. drop-ins, generators and manager configuration"); LimitMEMLOCK=infinity on the search and engine units
+# (their D4 property rows); ir_box.sh refusing active swap and mounting /ram noswap, and the front, the engine and every
+# per-request child refusing swap and locking their memory (row "D7. no memory outlives a request").
 IMAGE_NAMES = ("ir-sealed-search-tdx-v14", "ir-sealed-search-tdx-v15", "ir-sealed-search-tdx-v16", "ir-sealed-search-tdx-v17",
-               "ir-sealed-search-tdx-v18", "ir-sealed-search-tdx-v19")
+               "ir-sealed-search-tdx-v18", "ir-sealed-search-tdx-v19", "ir-sealed-search-tdx-v20")
 CMDLINE_REQUIRED_BY_IMAGE = {"ir-sealed-search-tdx-v14": (), "ir-sealed-search-tdx-v15": ("idle=poll",),
                              "ir-sealed-search-tdx-v16": ("idle=poll",), "ir-sealed-search-tdx-v17": ("idle=poll",),
-                             "ir-sealed-search-tdx-v18": ("idle=poll",), "ir-sealed-search-tdx-v19": ("idle=poll",)}
+                             "ir-sealed-search-tdx-v18": ("idle=poll",), "ir-sealed-search-tdx-v19": ("idle=poll",),
+                             "ir-sealed-search-tdx-v20": ("idle=poll", "systemd.swap=0")}
 CMDLINE_PATTERNS = (re.compile(r"roothash=[0-9a-f]{64}"),
                     re.compile(r"inferroute\.image=(?:" + "|".join(re.escape(n) for n in IMAGE_NAMES) + r")"))
 # Said explicitly so a reader sees what a refusal is about; the allowlist above refuses them anyway.
@@ -185,6 +193,18 @@ PRE_OOM_IMAGES = ("ir-sealed-search-tdx-v14", "ir-sealed-search-tdx-v15", "ir-se
 def oom_rules(rep: "ImageReport") -> bool:
     names = [t.split("=", 1)[1] for t in str(rep.values.get("cmdline") or "").split() if t.startswith("inferroute.image=")]
     return not (len(names) == 1 and names[0] in PRE_OOM_IMAGES)
+
+
+# v20 swap hardening: images up to v19 shipped without it; every later, unknown or absent name needs it (as oom_rules).
+PRE_SWAP_IMAGES = PRE_OOM_IMAGES + ("ir-sealed-search-tdx-v18", "ir-sealed-search-tdx-v19")
+SWAP_UNIT_REQUIRED = {"ir-search.service": {"LimitMEMLOCK": "infinity"}, "ir-engine.service": {"LimitMEMLOCK": "infinity"}}
+# The HOST tree's copy only: the initrd's copy mounts the verity root from roothash and never runs add_mounts there.
+SWAP_GENERATOR_FORBIDDEN = "usr/lib/systemd/system-generators/systemd-gpt-auto-generator"
+
+
+def swap_rules(rep: "ImageReport") -> bool:
+    names = [t.split("=", 1)[1] for t in str(rep.values.get("cmdline") or "").split() if t.startswith("inferroute.image=")]
+    return not (len(names) == 1 and names[0] in PRE_SWAP_IMAGES)
 
 
 # One reply slot and one engine budget, in the units' Environment= (both numbers in seconds; the engine's budget
@@ -1296,6 +1316,8 @@ def check_unit(rep: ImageReport, tree: str, src: Optional[Source]) -> None:
         prefix = V15_RULES_PREFIX if v15_pin else ""
         if oom_rules(rep):
             required = {**required, **OOM_REQUIRED[unit]}
+        if swap_rules(rep) and unit in SWAP_UNIT_REQUIRED:
+            required = {**required, **SWAP_UNIT_REQUIRED[unit]}
         u, unit_path, dropins = effective_unit(tree, unit)
         if unit_path is None:
             rep.add(False, row, f"{prefix}{unit} missing from every unit directory")
@@ -1477,6 +1499,17 @@ def check_dropins(rep: ImageReport, tree: str, src: Optional[Source]) -> None:
     for rel in GENERATOR_FORBIDDEN:
         if os.path.lexists(os.path.join(tree, rel)):
             problems.append(f"/{rel} present")
+    swap = swap_rules(rep)
+    if swap:
+        if os.path.lexists(os.path.join(tree, SWAP_GENERATOR_FORBIDDEN)):
+            problems.append(f"/{SWAP_GENERATOR_FORBIDDEN} present (it would enable a host-added swap partition)")
+        if not _masked(tree, "swap.target"):
+            problems.append("swap.target not masked")
+        for layer in UNIT_LAYERS:
+            dp = os.path.join(tree, layer)
+            units = sorted(n for n in os.listdir(dp) if n.endswith(".swap")) if os.path.isdir(dp) else []
+            if units:
+                problems.append(f"/{layer} holds swap units {units}")
     for d in MANAGER_CONF_DIRS:
         dp = os.path.join(tree, d)
         if os.path.isdir(dp) and os.listdir(dp):
@@ -1494,7 +1527,9 @@ def check_dropins(rep: ImageReport, tree: str, src: Optional[Source]) -> None:
     only_absence = bool(problems) and all("(no source to compare with)" in x for x in problems)
     rep.add(None if (src is None and only_absence) else not problems, "D4. drop-ins, generators and manager configuration", detail=
             f"{len(DROPIN_GUARDED)} units: only the source's drop-ins in any layer, each unit in one layer; no type-wide or "
-            "prefix drop-in directory; no administrator generator, no getty generator; no system.conf directive or "
+            "prefix drop-in directory; no administrator generator, no getty generator; "
+            + ("no host gpt-auto generator, swap.target masked, no .swap unit; " if swap else "")
+            + "no system.conf directive or "
             f"system.conf.d, system.control, system.attached, transient; {SYSCTL_FILE} sets Yama scope 3 and the map count"
             if not problems else "; ".join(problems[:8]))
 
@@ -2387,6 +2422,57 @@ def run_bpf(prog: bytes, nr: int, args: Tuple[int, ...] = (), arch: int = 0xC000
     return "other"
 
 
+def _swap_hardening_problems(tree: str, emain: Optional[ast.FunctionDef], etext: str) -> List[str]:
+    """v20 swap hardening (shared/qa/2026-11-19/swap-gap), the parts read from the staged programs: every process that
+    holds a query refuses active swap and locks its memory, and the box script refuses swap before each unit that holds
+    an index or a query and mounts /ram noswap. (Units, generator and swap.target: row D4; the token: row B.)"""
+    pr: List[str] = []
+    gpath = os.path.join(tree, APP_DIR, "sealedresearch/swap_guard.py")
+    gtext = _text(gpath) if os.path.isfile(gpath) else ""
+    if not gtext:
+        return ["sealedresearch/swap_guard.py missing"]
+    gmod = _ast_parse(gtext)
+    if "LOCK_FLAGS = MCL_CURRENT | MCL_FUTURE | MCL_ONFAULT" not in gtext or "MCL_CURRENT, MCL_FUTURE, MCL_ONFAULT = 1, 2, 4" not in gtext:
+        pr.append("swap_guard does not lock with MCL_CURRENT|MCL_FUTURE|MCL_ONFAULT (1, 2, 4)")
+    lm = _src(gtext, gmod, "lock_memory")
+    if "libc.mlockall(flags) != 0" not in lm or "raise OSError" not in lm:
+        pr.append("swap_guard.lock_memory does not raise when mlockall fails")
+    cl = _src(gtext, gmod, "confine_and_lock_child")
+    if not ("confine_child()" in cl and "lock_memory()" in cl and cl.index("confine_child()") < cl.index("lock_memory()")):
+        pr.append("swap_guard.confine_and_lock_child does not confine, then lock, the child")
+    if '"/proc/swaps"' not in _src(gtext, gmod, "active_swaps") or "raise SystemExit" not in _src(gtext, gmod, "assert_no_swap"):
+        pr.append("swap_guard does not refuse when /proc/swaps lists an active area")
+    if emain is not None:
+        i_no = _stmt_index_calling(emain.body, "assert_no_swap")
+        i_serve = _stmt_index_calling(emain.body, "serve_forking")
+        if i_no is None or i_serve is None or not i_no < i_serve:
+            pr.append("tdx_engine.main does not refuse active swap before it serves")
+    fpath = os.path.join(tree, APP_DIR, "tdx_entry.py")
+    ftext = _text(fpath) if os.path.isfile(fpath) else ""
+    fmain = _function(_ast_parse(ftext), "main") if ftext else None
+    if fmain is None:
+        pr.append("tdx_entry.main missing")
+    else:
+        i_no, i_lock = _stmt_index_calling(fmain.body, "assert_no_swap"), _stmt_index_calling(fmain.body, "lock_memory")
+        i_proxy = _stmt_index_calling(fmain.body, "EngineProxy")
+        if None in (i_no, i_lock, i_proxy) or not (i_no < i_proxy and i_lock < i_proxy):
+            pr.append("tdx_entry.main does not refuse active swap and lock its memory before it takes a request")
+    bpath = os.path.join(tree, APP_DIR, "ir_box.sh")
+    btext = _text(bpath) if os.path.isfile(bpath) else ""
+    cases = dict(re.findall(r"^  ([a-z-]+)\)\n(.*?)\n    ;;", btext, flags=re.M | re.S))
+    for step in ("pre-fetch", "pre-search", "pre-engine"):
+        if not re.search(r"^\s*no_swap\s*$", cases.get(step, ""), flags=re.M):
+            pr.append(f"ir_box.sh {step} does not refuse active swap")
+    if not re.search(r"^\s*swap_paths_closed\s*$", cases.get("pre-fetch", ""), flags=re.M):
+        pr.append("ir_box.sh pre-fetch does not check the swap paths closed on the running box")
+    if "size=${size_kb}k,noswap," not in cases.get("mount-ram", "") or not re.search(r"^\s*has_noswap\s*$", cases.get("mount-ram", ""), flags=re.M):
+        pr.append("ir_box.sh mount-ram does not mount /ram noswap and check it")
+    nos = re.search(r"^no_swap\(\) \{\n(.*?)\n\}", btext, flags=re.M | re.S)
+    if not nos or "/proc/swaps" not in nos.group(1):
+        pr.append("ir_box.sh no_swap does not read /proc/swaps")
+    return pr
+
+
 def check_memory_seal(rep: ImageReport, tree: str, paths: Dict[str, str], ltext: str, lmod: ast.Module, etext: str) -> None:
     """D7 (round 3, H1): before the closed import the engine installs confine.seal_memory, whose program refuses
     every call in MEMORY_SEAL_REQUIRED and mmap with MAP_SHARED when anonymous or writable (read off the assembled
@@ -2458,8 +2544,12 @@ def check_memory_seal(rep: ImageReport, tree: str, paths: Dict[str, str], ltext:
         i_maps = _stmt_index_calling(emain.body, "shared_writable_maps")
         if i_maps is None or i_warm is None or not (i_maps < i_warm):
             pr.append("tdx_engine does not refuse a shared writable mapping before the warm")
-        if "confine_child=confine.confine_child" not in etext or "baseline=baseline" not in etext:
-            pr.append("tdx_engine.main does not pass the baseline and confine_child to serve_forking")
+        # Post-v19 images must lock the child's memory (v20 swap hardening). Earlier rules asked for the plain
+        # confinement; the locking variant confines first and then locks, which is strictly stronger, so it passes them.
+        wants = (("confine_child=swap_guard.confine_and_lock_child",) if swap_rules(rep) else
+                 ("confine_child=confine.confine_child", "confine_child=swap_guard.confine_and_lock_child"))
+        if not any(w in etext for w in wants) or "baseline=baseline" not in etext:
+            pr.append(f"tdx_engine.main does not pass the baseline and {wants[0].split('=', 1)[1]} to serve_forking")
     sf = _src(ltext, lmod, "serve_forking")
     if "if not fork_is_safe(baseline):" not in sf or "control.close()" not in sf.split("fork_is_safe(baseline)", 1)[-1].split("socketpair", 1)[0]:
         pr.append("serve_forking does not check fork_is_safe before every fork and end with the control link closed")
@@ -2491,6 +2581,8 @@ def check_memory_seal(rep: ImageReport, tree: str, paths: Dict[str, str], ltext:
     ro = " ".join(svc.get("ReadOnlyPaths", [])).split()
     if not any(x in ("/dev/hugepages", "-/dev/hugepages") for x in ro) or "/dev/shm" not in ro:
         pr.append("ir-engine.service does not keep /dev/hugepages and /dev/shm read-only")
+    if swap_rules(rep):
+        pr += _swap_hardening_problems(tree, emain, etext)
     rep.add(not pr, "D7. no memory outlives a request",
             f"confine.seal_memory before the closed import: {len(MEMORY_SEAL_REQUIRED)} calls refused (SysV and POSIX IPC, keys, "
             "userfaultfd, process_madvise, mremap, remap_file_pages, memfd, io_uring, creat, openat2, mknod, ptrace, process_vm, "

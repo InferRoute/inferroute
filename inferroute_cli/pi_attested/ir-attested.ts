@@ -674,9 +674,27 @@ function searchIsOffline(refusal: string): boolean {
 		.some((m) => r.includes(m));
 }
 
+// A SIGNED REFUSAL FROM THE MACHINE IS NOT A FAILED CHECK (lead, 19 Nov, for v20's "swap"). The machine verified, the
+// sealed query reached it, and it said no: "not verified, so nothing was sent" would be false. The verifier writes
+// "the enclave refused the search: '<code>' (signed)" (search_verifier.py); any code, known or not, gets these words.
+// Wording cleared by anteriora-lead.
+function enclaveRefusal(refusal: string): string | null {
+	const m = /the enclave refused the (search|read): '([^']*)'/.exec(String(refusal ?? ""));
+	if (!m) return null;
+	const [, what, code] = m;
+	if (code === "swap") {
+		return `The search machine refused this ${what} because it could not confirm that its memory stays off disk. `
+			+ `Your query was not ${what === "read" ? "read" : "searched"}. Try again in a few minutes; if it keeps happening, contact support (code: swap).`;
+	}
+	return `The search machine refused this ${what} (code: ${code}). Your query was not ${what === "read" ? "read" : "searched"}. `
+		+ "Try again in a few minutes; if it keeps happening, contact support.";
+}
+
 function plainRefusal(refusal: string): string {
 	const r = refusal.toLowerCase();
 	if (r.startsWith("inferroute's search service")) return refusal;
+	const machine = enclaveRefusal(refusal);
+	if (machine) return machine;
 	if (["did not answer", "unreachable", "connection", "timed out", "timeout"].some((m) => r.includes(m))) {
 		return "the search machine isn't answering; nothing was sent";
 	}
@@ -1966,7 +1984,7 @@ export default function (pi: ExtensionAPI) {
 			if (why.includes("not_found")) {
 				throw new Error(`${key} is not in this index, so there is nothing to read; do not describe it from memory`);
 			}
-			throw new Error(`the sealed read was refused (${why})`);
+			throw new Error(enclaveRefusal(why) ?? `the sealed read was refused (${why})`);
 		}
 		return { sp, out };
 	}
@@ -2028,7 +2046,7 @@ export default function (pi: ExtensionAPI) {
 			pi.appendEntry<SearchProof>(SEARCH_PROOF_ENTRY, sp);
 			const gate = gateRefusalError(out);
 			if (gate) throw new Error(gate);
-			throw new Error(`the sealed search was refused (${sp.refusal})`);
+			throw new Error(enclaveRefusal(String(sp.refusal ?? "")) ?? `the sealed search was refused (${sp.refusal})`);
 		}
 		searchNo += 1;
 		sp.searchNo = searchNo;

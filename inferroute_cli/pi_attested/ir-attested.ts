@@ -270,6 +270,8 @@ interface SearchProof {
 	searchNo?: number;
 	feature?: string;
 	like?: string;
+	// Set on a read_patent's proof, so an unsigned refusal (whose verifier text is the same for both) says "read".
+	read?: boolean;
 	k?: number;
 	at: string;
 }
@@ -650,7 +652,7 @@ function searchStatus(ctx: ExtensionContext, p: SearchProof): void {
 		? p.testRoots
 			? `◐ Search: TEST machine, not a real verification`
 			: `🔒 Search: ${p.ours ? "InferRoute's sealed machine" : "sealed machine"}, checked at ${hhmm(p.at)}${totals}`
-		: offline ? SEARCH_OFFLINE_STATUS : `⛔ Search: ${plainRefusal(p.refusal)}`;
+		: offline ? SEARCH_OFFLINE_STATUS : `⛔ Search: ${plainRefusal(p.refusal, p.read ? "read" : "search")}`;
 	const colour = p.ok && !p.testRoots ? "success" : p.ok ? "warning" : offline ? "dim" : "error";
 	ctx.ui.setStatus(SEARCH_STATUS_KEY, t ? t.fg(colour, text) : text);
 }
@@ -678,8 +680,24 @@ function searchIsOffline(refusal: string): boolean {
 // sealed query reached it, and it said no: "not verified, so nothing was sent" would be false. The verifier writes
 // "the enclave refused the search: '<code>' (signed)" (search_verifier.py); any code, known or not, gets these words.
 // Wording cleared by anteriora-lead.
-function enclaveRefusal(refusal: string): string | null {
-	const m = /the enclave refused the (search|read): '([^']*)'/.exec(String(refusal ?? ""));
+function enclaveRefusal(refusal: string, kind: "search" | "read" = "search"): string | null {
+	const text = String(refusal ?? "");
+	// AN UNSIGNED REPLY PROVES NOTHING ABOUT WHO SENT IT (lead, 19 Nov). v20 sends "swap" this way: HTTP 200
+	// {"refused": "swap", "pad": …}, which the verifier writes as "an unsigned refusal ('<code>')" (search_verifier.py,
+	// same step for a search and a read, hence `kind`). The relay or the gate could forge one, so these sentences say
+	// only what is certain (turned away, no results) and never "Your query was not searched". Wording cleared by lead.
+	const u = /an unsigned refusal \('([^']*)'\)/.exec(text);
+	if (u) {
+		const code = u[1];
+		if (code === "busy") return `This ${kind} was turned away because the search machine is busy (unsigned reply). Try again in a few minutes.`;
+		if (code === "swap") {
+			return `This ${kind} was turned away and no results came back (unsigned reply, code: swap: the search machine says it could `
+				+ "not confirm that its memory stays off disk). Try again in a few minutes; if it keeps happening, contact support.";
+		}
+		return `This ${kind} was turned away and no results came back (unsigned reply, code: ${code}). Try again in a few minutes; `
+			+ "if it keeps happening, contact support.";
+	}
+	const m = /the enclave refused the (search|read): '([^']*)'/.exec(text);
 	if (!m) return null;
 	const [, what, code] = m;
 	if (code === "swap") {
@@ -690,10 +708,10 @@ function enclaveRefusal(refusal: string): string | null {
 		+ "Try again in a few minutes; if it keeps happening, contact support.";
 }
 
-function plainRefusal(refusal: string): string {
+function plainRefusal(refusal: string, kind: "search" | "read" = "search"): string {
 	const r = refusal.toLowerCase();
 	if (r.startsWith("inferroute's search service")) return refusal;
-	const machine = enclaveRefusal(refusal);
+	const machine = enclaveRefusal(refusal, kind);
 	if (machine) return machine;
 	if (["did not answer", "unreachable", "connection", "timed out", "timeout"].some((m) => r.includes(m))) {
 		return "the search machine isn't answering; nothing was sent";
@@ -716,7 +734,7 @@ function renderSearchProof(p: SearchProof | undefined, expanded: boolean, theme:
 			: "🔒 The search machine is a sealed machine this computer just checked")));
 		line(`Genuine sealed hardware running ${p.ours ? "exactly the software InferRoute published (signed reference checked)" : "exactly the software this computer expects"}. The search text was encrypted here; only that machine could open it.`);
 	} else {
-		line(theme.fg("error", theme.bold(`⛔ Search: ${plainRefusal(p.refusal)}`)));
+		line(theme.fg("error", theme.bold(`⛔ Search: ${plainRefusal(p.refusal, p.read ? "read" : "search")}`)));
 	}
 	if (p.testRoots) line(theme.fg("warning", theme.bold("TEST machine: checked against test keys, not a real verification")));
 	line(theme.fg("dim", "Checked by this computer, not by the AI, and never shown to the AI."));
@@ -1971,6 +1989,7 @@ export default function (pi: ExtensionAPI) {
 		}
 		const sp = searchProofOf(out, "search", verified);
 		sp.like = key;
+		sp.read = true;
 		searchStatus(ctx, sp);
 		pi.appendEntry<SearchProof>(SEARCH_PROOF_ENTRY, sp);
 		if (!out.ok) {
@@ -1984,7 +2003,7 @@ export default function (pi: ExtensionAPI) {
 			if (why.includes("not_found")) {
 				throw new Error(`${key} is not in this index, so there is nothing to read; do not describe it from memory`);
 			}
-			throw new Error(enclaveRefusal(why) ?? `the sealed read was refused (${why})`);
+			throw new Error(enclaveRefusal(why, "read") ?? `the sealed read was refused (${why})`);
 		}
 		return { sp, out };
 	}

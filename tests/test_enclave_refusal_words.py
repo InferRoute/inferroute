@@ -83,9 +83,9 @@ U_SWAP = "enclave answered: an unsigned refusal ('swap'); it cannot be attribute
 U_BUSY = "enclave answered: an unsigned refusal ('busy'); it cannot be attributed to the enclave"
 U_OTHER = "enclave answered: an unsigned refusal ('unreadable'); it cannot be attributed to the enclave"
 
-U_SWAP_WORDS = ("This search was turned away and no results came back (unsigned reply, code: swap: the search machine says it "
-                "could not confirm that its memory stays off disk). Try again in a few minutes; if it keeps happening, contact support.")
-U_BUSY_WORDS = "This search was turned away because the search machine is busy (unsigned reply). Try again in a few minutes."
+U_SWAP_WORDS = ("This search was turned away and no results came back (unsigned reply, code: swap; the reply says the search "
+                "machine could not confirm that its memory stays off disk). Try again in a few minutes; if it keeps happening, contact support.")
+U_BUSY_WORDS = "This search was turned away; the unsigned reply says the search machine is busy. Try again in a few minutes."
 U_OTHER_WORDS = ("This search was turned away and no results came back (unsigned reply, code: unreadable). Try again in a few "
                  "minutes; if it keeps happening, contact support.")
 

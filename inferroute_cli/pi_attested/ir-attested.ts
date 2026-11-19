@@ -689,10 +689,11 @@ function enclaveRefusal(refusal: string, kind: "search" | "read" = "search"): st
 	const u = /an unsigned refusal \('([^']*)'\)/.exec(text);
 	if (u) {
 		const code = u[1];
-		if (code === "busy") return `This ${kind} was turned away because the search machine is busy (unsigned reply). Try again in a few minutes.`;
+		// Reported as what the REPLY says, never as the machine's statement (privacy, 19 Nov).
+		if (code === "busy") return `This ${kind} was turned away; the unsigned reply says the search machine is busy. Try again in a few minutes.`;
 		if (code === "swap") {
-			return `This ${kind} was turned away and no results came back (unsigned reply, code: swap: the search machine says it could `
-				+ "not confirm that its memory stays off disk). Try again in a few minutes; if it keeps happening, contact support.";
+			return `This ${kind} was turned away and no results came back (unsigned reply, code: swap; the reply says the search machine `
+				+ "could not confirm that its memory stays off disk). Try again in a few minutes; if it keeps happening, contact support.";
 		}
 		return `This ${kind} was turned away and no results came back (unsigned reply, code: ${code}). Try again in a few minutes; `
 			+ "if it keeps happening, contact support.";

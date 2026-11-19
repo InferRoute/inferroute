@@ -602,13 +602,16 @@ class Source:
             self.commit = commit
             head = subprocess.run(["git", "-C", self.path, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
             return True, f"files read from git object {commit[:12]} ({'HEAD' if head == commit else 'not HEAD, HEAD is ' + head[:12]})"
-        stated = os.path.join(self.path, "SOURCE_COMMIT")
+        # The published archives name the file SOURCE-COMMIT (REBUILD.md; build_image.sh reads it); SOURCE_COMMIT is
+        # this checker's older name, still accepted. Found 19 Nov running the checker on v20 from an archive tree.
+        stated = next((p for p in (os.path.join(self.path, n) for n in ("SOURCE-COMMIT", "SOURCE_COMMIT")) if os.path.isfile(p)),
+                      os.path.join(self.path, "SOURCE-COMMIT"))
         if os.path.isfile(stated):
             s = open(stated).read().strip()
             if s == commit:
                 return True, f"plain source tree states the same commit {commit[:12]} (stated by its publisher, not derived)"
             return False, f"plain source tree states commit {s[:12]}, the image says {commit[:12]}"
-        return None, f"plain source tree without SOURCE_COMMIT: the image's commit {commit[:12]} is not cross-checked"
+        return None, f"plain source tree without SOURCE-COMMIT: the image's commit {commit[:12]} is not cross-checked"
 
     def read(self, rel: str) -> Optional[bytes]:
         if self.git and self.commit:

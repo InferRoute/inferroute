@@ -19,7 +19,7 @@ const mod = path.join(os.tmpdir(), `deep_ledger_${process.pid}.ts`);
 fs.writeFileSync(mod, `
 export function run(o: Record<string, any>) {
   const { results, sent, legs, generation, composed, params, followUp, started, union, plan,
-          inputsKey, relevant, text, planText, disclosure, corpusId, blocks, DEEP_MAX, DEEP_GENERATIONS } = o;
+          inputsKey, relevant, text, planText, discKey, disclosure, corpusId, blocks, DEEP_MAX, DEEP_GENERATIONS } = o;
   const deepMarksKey = (r: string[]) => [...r].sort().join("\\u0000");
   const deepTextKey = (t: string) => t.replace(/\\s+/g, " ").trim();
   const corpusPhrase = (id: string) => id || "the corpus";
@@ -36,7 +36,7 @@ const press = (legStates: {status: string, added?: number, feature: string}[], g
   return run({ results, sent: results.filter(r => r.status !== "failed").length, legs: results, generation,
                composed: [], params: {}, followUp: false, started: "2026-09-25T00:00:00Z",
                union: new Map([["US-1", {}]]), plan: { legs: results, notes: ["n"] },
-               inputsKey: "k", relevant: [], text: "a disclosure of some length here", planText: "a disclosure of some length here",
+               inputsKey: "k", relevant: [], text: "a disclosure of some length here", planText: "a disclosure of some length here", discKey: "sha256:00",
                disclosure: { fanouts, write() {} }, corpusId: "corpus", blocks: [],
                DEEP_MAX: 8, DEEP_GENERATIONS: 3 });
 };

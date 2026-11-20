@@ -16,6 +16,7 @@ import { Box, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync, readdirSync } from "node:fs";
 import { basename, dirname, join, resolve, relative, sep } from "node:path";
+import { createHash } from "node:crypto";
 
 const ENDPOINT = (process.env.IR_ATTESTED_ENDPOINT ?? "").replace(/\/+$/, "");
 const SEARCH = (process.env.IR_SEARCH_ENDPOINT ?? "").replace(/\/+$/, "");
@@ -2306,9 +2307,15 @@ export default function (pi: ExtensionAPI) {
 	// one whose end was never searched. A model treats a word limit as a target, not a cap (I-6b: median
 	// 151 words for "at most 150"), so the limit is enforced here: a query the assistant wrote is REFUSED
 	// over the cap, with nothing sent, so it rewrites it; text this code builds from documents is trimmed.
-	// ⚠ Both numbers are placeholders until patent-search's I-6c sets the target length.
+	// The cap, measured (patent-search, 20 Nov: 20,000 English US title+abstracts, served tokenizer, "query: "
+	// prefix and special tokens included): 256 tokens are about 944 characters for a dense text (5th
+	// percentile of characters per token), 1,101 typical, 1,285 for a sparse one (95th). One number serves
+	// both uses because the rule is that this code NEVER cuts earlier than the engine would (anteriora-lead,
+	// 20 Nov): so the cap sits above the sparse end. A dense query under it may still lose its tail to the
+	// engine, exactly as every search did before 0.9.144; the word target is what keeps drafts short.
+	// ⚠ QUERY_WORDS is a placeholder until patent-search's I-6c (120 against 150 words) reports.
 	const QUERY_WORDS = 150;
-	const QUERY_MAX_CHARS = 1100;
+	const QUERY_MAX_CHARS = 1300;
 	const DEEP_FEATURES_MAX = 3;
 	const QUERY_SHAPE = `a title, a full stop, then an abstract of at most ${QUERY_WORDS} words, in English, as on the `
 		+ "front page of a patent application";
@@ -2371,6 +2378,18 @@ export default function (pi: ExtensionAPI) {
 	}
 	function deepInputsKey(text: string, relevant: string[]): string {
 		return JSON.stringify([deepTextKey(text), deepMarksKey(relevant)]);
+	}
+	// WHAT A PRESS IS ABOUT, since 0.9.144. The queries are now written by the assistant, which rewords the
+	// abstract on every press, so keying the repeat guard on the planned text made it never fire: a second
+	// press over an unchanged disclosure and unchanged marks re-ran the whole survey and spent the
+	// professional's queries again. The disclosure FILE is what the press is about, so the key is its hash
+	// (anteriora-lead, 20 Nov). Empty when it cannot be read; the caller then falls back to the planned text.
+	function deepDisclosureKey(): string {
+		try {
+			return `sha256:${createHash("sha256").update(readFileSync(join(process.cwd(), DISCLOSURE))).digest("hex")}`;
+		} catch {
+			return "";
+		}
 	}
 	// The marks a press was made with, back out of what it recorded. Read through the same function that
 	// wrote it rather than by indexing into a stored structure — a positional read is a second way of
@@ -2581,8 +2600,10 @@ export default function (pi: ExtensionAPI) {
 				const long = queryTooLong(q, what);
 				if (long) throw new Error(long);
 			}
-			// What the press is planned from: the abstract AND its features, so a changed feature is a new press.
+			// What the press is ABOUT: the disclosure file (its hash), not the wording the assistant chose for it
+			// this time. Falls back to the planned text only when the file cannot be read.
 			const planText = [text, ...given].join("\n");
+			const discKey = deepDisclosureKey() || deepTextKey(planText);
 			// The professional's marks, read from the host verifier — their judgements, not the model's.
 			let relevant: string[] = [];
 			try {
@@ -2593,7 +2614,7 @@ export default function (pi: ExtensionAPI) {
 			// An identical repeat is not refused to be difficult: it would send the SAME queries and return
 			// the SAME documents. Saying so is the honest answer, and it is the only place the disclosure
 			// text is known — the suggestion list, which runs elsewhere, can see the marks but not the text.
-			const inputsKey = deepInputsKey(planText, relevant);
+			const inputsKey = deepInputsKey(discKey, relevant);
 			const last = disclosure.fanouts[disclosure.fanouts.length - 1] as
 				(Record<string, unknown> & { inputs_key?: string; marks_key?: string; text_key?: string;
 				                             generation?: number }) | undefined;
@@ -2609,10 +2630,9 @@ export default function (pi: ExtensionAPI) {
 			if (!composed.length && last && last.inputs_key === inputsKey) {
 				return {
 					content: [{ type: "text", text: "Nothing was sent. This press would put exactly the queries the "
-						+ "last deep search already put: the description it was given has not changed and neither "
-						+ "have your marks, and the queries are derived from those two things alone. Mark a "
-						+ "document relevant — the next press walks outward from it — or change the description, "
-						+ "and press again." }],
+						+ "last deep search already put: the disclosure has not changed and neither have your "
+						+ "marks, and the press is derived from those two things alone. Mark a document relevant "
+						+ "— the next press walks outward from it — or change the disclosure, and press again." }],
 					details: { deep: true, repeat: true, at: new Date().toISOString(), planned: 0, sent: 0,
 					           cap: DEEP_MAX, documents: 0, legs: [], notes: [] },
 				};
@@ -2620,7 +2640,7 @@ export default function (pi: ExtensionAPI) {
 			// A FOLLOW-UP press: same description, different marks. The earlier press already put the
 			// disclosure, its parts and its features, so this one leads with what is new — the marked
 			// documents — and reads them through the disclosure's own subject. Henry, 25 Sep.
-			const followUp = Boolean(last) && last.text_key === deepTextKey(planText)
+			const followUp = Boolean(last) && last.text_key === discKey
 				&& last.marks_key !== deepMarksKey(relevant) && relevant.length > 0;
 			const before = deepMarksOf(last);
 			const fresh = relevant.filter((k) => !before.includes(k));
@@ -2712,9 +2732,10 @@ export default function (pi: ExtensionAPI) {
 				: "";
 
 			disclosure.fanouts.push({
-				// Not a hash: the record is the professional's, and a value they cannot interpret is worse
-				// than a long one they can. It is also what makes the repeat check auditable after the fact.
-				inputs_key: inputsKey, marks_key: deepMarksKey(relevant), text_key: deepTextKey(planText),
+				// text_key is the disclosure FILE's sha256 since 0.9.144 (the planned text is reworded by the
+				// assistant on every press, so it could not say whether the press was about the same disclosure).
+				// An auditor checks it against disclosure.md; the queries themselves are in `legs`.
+				inputs_key: inputsKey, marks_key: deepMarksKey(relevant), text_key: discKey,
 				// WHICH ROUND, and why these queries. A composed generation is not re-derivable from the
 				// disclosure — the record has to carry the reason or nobody can account for it later.
 				generation, because: composed.length ? String(params.because ?? "").trim() : "",
@@ -2813,7 +2834,8 @@ export default function (pi: ExtensionAPI) {
 				// sentence vouches for nothing it did not measure: no reach figure, and the old benchmark is
 				// named as being about the earlier queries.
 				legs.some((l) => l.feature === "the disclosure as a whole")
-					? "Read the whole-disclosure query first: it is the ranked list. The others are REACH, not "
+					? "Read the first query first (the English abstract written from the disclosure): it is the "
+						+ "ranked list. The others are REACH, not "
 						+ "ranking: each can surface documents the first query does not reach. They are listed "
 						+ "separately, not merged: on a benchmark measured 2026-09-25 with an earlier way of building "
 						+ "these queries, merging did not improve on the first query, and a merged list hides which "

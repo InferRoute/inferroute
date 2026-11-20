@@ -974,7 +974,39 @@ def test_the_two_places_that_decide_a_repeat_share_one_predicate():
     assert "Nothing was sent." in body
     # It must say what WOULD make a press different, or it is a dead end rather than a step.
     # The source wraps this sentence, so match the halves rather than the rendered line.
-    assert "document relevant" in body and "walks outward from it" in body and "change the description" in body
+    assert "document relevant" in body and "walks outward from it" in body and "change the disclosure" in body
+
+
+def test_a_repeat_press_is_recognised_by_the_disclosure_file_not_by_the_assistant_s_wording():
+    """0.9.144: the assistant writes the abstract and features itself and rewords them on every press, so a
+    repeat guard keyed on the planned text never fired: an unchanged disclosure with unchanged marks re-ran
+    the whole survey and spent the professional's queries again. The key is the disclosure FILE's hash plus
+    the marks (anteriora-lead, 20 Nov): reworded queries over the same file are a repeat; an edited file
+    is a new press."""
+    out = _run_deep_plan(
+        'import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";\n'
+        'import { join } from "node:path";\n'
+        'import { createHash } from "node:crypto";\n'
+        'import { tmpdir } from "node:os";\n'
+        'const DISCLOSURE = "disclosure.md";\n'
+        'const dir = mkdtempSync(join(tmpdir(), "disc-"));\n'
+        "process.chdir(dir);\n"
+        "const none = deepDisclosureKey();\n"
+        'writeFileSync(join(dir, DISCLOSURE), "# Disclosure\\nA wrist worn glucose monitor.\\n");\n'
+        "const a = deepDisclosureKey(); const a2 = deepDisclosureKey();\n"
+        'writeFileSync(join(dir, DISCLOSURE), "# Disclosure\\nA wrist worn glucose monitor with a strap.\\n");\n'
+        "const b = deepDisclosureKey();\n"
+        "console.log(JSON.stringify({ none, a, same: a === a2, changed: a !== b,\n"
+        "  sameInputs: deepInputsKey(a, ['US-1']) === deepInputsKey(a2, ['US-1']),\n"
+        "  marksMove: deepInputsKey(a, ['US-1']) !== deepInputsKey(a, ['US-1', 'US-2']) }));")
+    assert out["none"] == "", "a missing disclosure produced a key"
+    assert out["a"].startswith("sha256:") and out["same"] is True and out["changed"] is True
+    assert out["sameInputs"] is True and out["marksMove"] is True
+    ts = (Path(PA.__file__).resolve().parent / "pi_attested" / "ir-attested.ts").read_text()
+    start = ts.index('name: "deep_prior_art_search"')
+    body = ts[start:start + ts[start:].index("renderResult(result, _options, theme)")]
+    assert "const discKey = deepDisclosureKey() || deepTextKey(planText);" in body
+    assert "const inputsKey = deepInputsKey(discKey, relevant);" in body, "the guard is not keyed on the file"
 
 
 def test_the_deep_step_is_not_offered_when_the_marks_have_not_moved_since_the_last_press():
@@ -1083,7 +1115,7 @@ def test_the_follow_up_shape_is_chosen_from_the_text_and_marks_of_the_last_press
     start = ts.index('name: "deep_prior_art_search"')
     body = ts[start:start + ts[start:].index("renderResult(result, _options, theme)")]
 
-    assert "last.text_key === deepTextKey(planText)" in body
+    assert "last.text_key === discKey" in body
     assert "last.marks_key !== deepMarksKey(relevant)" in body
     assert "relevant.length > 0" in body, "a follow-up with nothing marked would plan no queries at all"
     assert "deepPlanFocused(text, given, relevant, fresh) : deepPlan(text, given, relevant)" in body
@@ -1096,7 +1128,7 @@ def test_the_follow_up_shape_is_chosen_from_the_text_and_marks_of_the_last_press
     # documents instead of the disclosure.
     assert 'shape: composed.length ? "composed from the last round"' in body
     assert 'followUp ? "focused on your marks" : "the whole disclosure"' in body
-    assert "text_key: deepTextKey(planText)" in body
+    assert "text_key: discKey" in body
 
     # The earlier marks are read back through the function that wrote them, not by indexing a structure.
     assert "function deepMarksOf(" in ts
@@ -1307,7 +1339,7 @@ def test_the_press_says_which_leg_is_the_ranking():
     # the claim had gone missing. The claim is in the STRING the user reads, not in its line breaks.
     body = re.sub(r'"\s*\+\s*"', "", raw)
 
-    assert "Read the whole-disclosure query first" in body
+    assert "Read the first query first (the English abstract written from the disclosure)" in body
     assert "it is the ranked list" in body
     # EIGHT registered combinations under ONE fusion rule were tested — not all combinations. The first
     # wording said "beats any combination", which claims a universal from a sample of eight and would be

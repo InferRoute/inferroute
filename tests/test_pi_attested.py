@@ -1350,7 +1350,7 @@ def test_the_press_says_which_leg_is_the_ranking():
     # 0.9.144: the "no tested combination" claim graded the code-built legs, which are gone. The sentence
     # now names the benchmark as being about the earlier queries and quotes no reach figure.
     assert "with an earlier way of building " in body and "these queries, merging did not improve" in body
-    assert "has not been measured yet" in body
+    assert "the other queries reached more of them, mainly for German and French descriptions" in body
     assert "beats any combination" not in raw   # raw: the old wording must not return, even in a comment
     # A measured claim in an auditor-facing document carries its date, so a reader months later can ask
     # whether it still holds rather than assume. sealed-research has registered notifying this lane
@@ -1564,7 +1564,8 @@ def test_the_reach_figure_does_not_vouch_for_legs_it_never_measured():
     """The 52.8% fan-out reach was measured on legs the code cut from the DISCLOSURE (features, sentences,
     windows), and before that the sentence had to be scoped away from marked-document legs it never saw.
     0.9.144 removes those code-built legs: the assistant now writes the features as English abstracts, which
-    patent-search's I-6d measures. Until it reports, the professional is shown no reach figure at all."""
+    patent-search's I-6d measured (bab738c, 20 Nov). Those are internal dev figures on published description
+    slices and a 1M pool, so the note states the direction only and carries no number (lead's rule)."""
     ts = (Path(PA.__file__).resolve().parent / "pi_attested" / "ir-attested.ts").read_text()
     start = ts.index('name: "deep_prior_art_search"')
     raw = ts[start:start + ts[start:].index("renderResult(result, _options, theme)")]
@@ -1572,7 +1573,11 @@ def test_the_reach_figure_does_not_vouch_for_legs_it_never_measured():
     code = "\n".join(l for l in raw.splitlines() if not l.lstrip().startswith("//"))
     body = re.sub(r'"\s*\+\s*"', "", code)
     assert "52.8%" not in body and "38.4%" not in body, "a reach figure for legs that no longer exist is still shown"
-    assert "How much the queries built this way add has not been measured yet." in body
+    assert "has not been measured yet" not in body
+    i = body.index("In our internal tests, on published patent text rather than real disclosures")
+    note = body[i:body.index("in a shorter list.", i)]
+    assert "mainly for German and French" in note
+    assert not re.search(r"\d", note), f"the results note shows an internal figure: {note!r}"
 
 def test_the_agent_cannot_write_outside_the_matter_without_the_kernels_help():
     """Henry, 2026-10-01: "cant we just limit read access at the agent level?"
@@ -1951,3 +1956,25 @@ def test_the_tdx_card_says_search_timing_is_padded_as_the_image_does():
     text = " ".join(lines)
     assert "Timing is not padded" not in text
     assert "12 s for a search" in text and "150 s for a survey" in text
+
+
+def test_malformed_features_are_refused_not_silently_dropped():
+    """patent-search I-6d (20 Nov): 6% of free-text feature outputs were list-shaped but not valid JSON, and a
+    press without its feature legs loses most of what the new design adds. So a JSON string holding a list is
+    read as that list, and anything else that is not a list of strings is refused with nothing sent, so the
+    assistant re-sends it; it is never turned quietly into "no features"."""
+    feat = "Motion-gated sampling. A motion sensor rejects optical samples taken during movement."
+    out = _run_deep_plan(
+        "const r = {};\n"
+        f"r.list = deepFeatures([{json.dumps(feat)}, 'too short']);\n"
+        f"r.str = deepFeatures(JSON.stringify([{json.dumps(feat)}]));\n"
+        "r.none = deepFeatures(undefined);\n"
+        "for (const [k, v] of [['broken', '[\"Motion-gated sampling. A motion'], ['obj', {a: 1}], ['nums', [1, 2]]]) {\n"
+        "  try { deepFeatures(v); r[k] = 'accepted'; } catch (e) { r[k] = String(e.message); }\n"
+        "}\n"
+        "console.log(JSON.stringify(r));")
+    assert out["list"] == [feat] and out["str"] == [feat] and out["none"] == []
+    for k in ("broken", "obj", "nums"):
+        assert "must be a list of strings" in out[k] and "nothing was sent" in out[k], (k, out[k])
+    ts = (Path(PA.__file__).resolve().parent / "pi_attested" / "ir-attested.ts").read_text()
+    assert "const given = deepFeatures(params.features);" in ts

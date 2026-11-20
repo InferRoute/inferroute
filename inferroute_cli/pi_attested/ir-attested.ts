@@ -2389,6 +2389,20 @@ export default function (pi: ExtensionAPI) {
 	// press over an unchanged disclosure and unchanged marks re-ran the whole survey and spent the
 	// professional's queries again. The disclosure FILE is what the press is about, so the key is its hash
 	// (anteriora-lead, 20 Nov). Empty when it cannot be read; the caller then falls back to the planned text.
+	// features may arrive malformed (patent-search I-6d, 20 Nov: 6% of free-text feature outputs were
+	// array-shaped but not valid JSON). A JSON string holding a list is read as that list; anything else that
+	// is not a list of strings is refused with nothing sent, so the assistant re-sends it instead of the press
+	// silently running without its feature legs.
+	function deepFeatures(raw: unknown): string[] {
+		let v: unknown = raw ?? [];
+		if (typeof v === "string") {
+			try { v = JSON.parse(v); } catch { /* refused below */ }
+		}
+		if (!Array.isArray(v) || v.some((f) => typeof f !== "string")) {
+			throw new Error("`features` must be a list of strings, each one feature written as its own short English abstract; nothing was sent");
+		}
+		return (v as string[]).map((f) => f.trim()).filter((f) => f.length >= 20);
+	}
 	function deepDisclosureKey(): string {
 		try {
 			return `sha256:${createHash("sha256").update(readFileSync(join(process.cwd(), DISCLOSURE))).digest("hex")}`;
@@ -2593,7 +2607,7 @@ export default function (pi: ExtensionAPI) {
 			if (text.length < 20) {
 				throw new Error("deep_prior_art_search needs a self-contained description of 20 characters or more; nothing was sent");
 			}
-			const given = (params.features ?? []).map((f) => String(f ?? "").trim()).filter((f) => f.length >= 20);
+			const given = deepFeatures(params.features);
 			if (given.length > DEEP_FEATURES_MAX) {
 				throw new Error(`give at most ${DEEP_FEATURES_MAX} features, each as its own short English abstract; nothing was sent`);
 			}
@@ -2833,18 +2847,21 @@ export default function (pi: ExtensionAPI) {
 				// gains the challenger it survived, which is the part that makes it worth anything, and
 				// the reach figure stops being an interim reading and becomes a closed-experiment fact.
 				// The negative stays observation-shaped; the positive is what the trace exists for.
-				// 0.9.144: the 25 Sep reach figure graded legs the code cut from the
-				// description: features, sentences and windows. Those legs are gone; the assistant now writes the
-				// features as English abstracts, which patent-search's I-6d measures. Until it reports, the
-				// sentence vouches for nothing it did not measure: no reach figure, and the old benchmark is
-				// named as being about the earlier queries.
+				// 0.9.144: the assistant writes the features as English abstracts. patent-search's I-6d
+				// (bab738c, 20 Nov) measured them against the 0.9.143 legs on published description slices and a
+				// 1M-document pool: those are internal dev figures, so the app states the direction only, never a
+				// number (lead's rule). English: about the same reach from a shorter list; German and French:
+				// much more reach. The old benchmark stays named as being about the earlier queries.
 				legs.some((l) => l.feature === "the disclosure as a whole")
 					? "Read the first query first (the English abstract written from the disclosure): it is the "
 						+ "ranked list. The others are REACH, not "
 						+ "ranking: each can surface documents the first query does not reach. They are listed "
 						+ "separately, not merged: on a benchmark measured 2026-09-25 with an earlier way of building "
 						+ "these queries, merging did not improve on the first query, and a merged list hides which "
-						+ "query reached what. How much the queries built this way add has not been measured yet."
+						+ "query reached what. In our internal tests, on published patent text rather than real "
+						+ "disclosures, a first query built this way ranked the examiner's citations better than the "
+						+ "earlier one, and the other queries reached more of them, mainly for German and French "
+						+ "descriptions; for English descriptions they reached about as many, in a shorter list."
 					: "These queries are listed separately, not merged into one ranking: in testing, merging "
 						+ "did not improve on the best single query, and it hides which query reached what. "
 						+ "Read each on its own terms.",

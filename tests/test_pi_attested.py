@@ -1350,7 +1350,7 @@ def test_the_press_says_which_leg_is_the_ranking():
     # 0.9.144: the "no tested combination" claim graded the code-built legs, which are gone. The sentence
     # now names the benchmark as being about the earlier queries and quotes no reach figure.
     assert "with an earlier way of building " in body and "these queries, merging did not improve" in body
-    assert "the other queries reached more of them, mainly for German and French descriptions" in body
+    assert "the queries together reached more of them, mainly for German and French descriptions" in body
     assert "beats any combination" not in raw   # raw: the old wording must not return, even in a comment
     # A measured claim in an auditor-facing document carries its date, so a reader months later can ask
     # whether it still holds rather than assume. sealed-research has registered notifying this lane
@@ -1574,9 +1574,10 @@ def test_the_reach_figure_does_not_vouch_for_legs_it_never_measured():
     body = re.sub(r'"\s*\+\s*"', "", code)
     assert "52.8%" not in body and "38.4%" not in body, "a reach figure for legs that no longer exist is still shown"
     assert "has not been measured yet" not in body
-    i = body.index("In our internal tests, on published patent text rather than real disclosures")
+    i = body.index("In our internal tests, on passages of published patents rather than real disclosures")
     note = body[i:body.index("in a shorter list.", i)]
     assert "mainly for German and French" in note
+    assert note + "in a shorter list." == "In our internal tests, on passages of published patents rather than real disclosures, the first query built this way put more of the examiner's citations in its first ten results than the previous version of the app did, and the queries together reached more of them, mainly for German and French descriptions; for English descriptions they reached about as many, in a shorter list.", "the lead-cleared wording (20 Nov) changed"
     assert not re.search(r"\d", note), f"the results note shows an internal figure: {note!r}"
 
 def test_the_agent_cannot_write_outside_the_matter_without_the_kernels_help():

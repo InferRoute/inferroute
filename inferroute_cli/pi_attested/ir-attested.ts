@@ -2309,13 +2309,18 @@ export default function (pi: ExtensionAPI) {
 	// over the cap, with nothing sent, so it rewrites it; text this code builds from documents is trimmed.
 	// The cap, measured (patent-search, 20 Nov: 20,000 English US title+abstracts, served tokenizer, "query: "
 	// prefix and special tokens included): 256 tokens are about 944 characters for a dense text (5th
-	// percentile of characters per token), 1,101 typical, 1,285 for a sparse one (95th). One number serves
-	// both uses because the rule is that this code NEVER cuts earlier than the engine would (anteriora-lead,
-	// 20 Nov): so the cap sits above the sparse end. A dense query under it may still lose its tail to the
-	// engine, exactly as every search did before 0.9.144; the word target is what keeps drafts short.
+	// percentile of characters per token), 1,101 typical, 1,287 at the 95th, 1,376 at the 99th, 1,486 at the
+	// 99.9th. Two numbers, for two rules (anteriora-lead, 20 Nov):
+	// - QUERY_MAX_CHARS refuses a query the ASSISTANT wrote. 1,300 is a backstop for the shape, just above the
+	//   95th percentile; the word target keeps drafts far below it.
+	// - QUERY_TRIM_CHARS cuts text THIS CODE builds, and must never cut earlier than the engine would: the
+	//   99.9th percentile rounded up, 1,500 — also where the index builder already cuts every served document
+	//   text, so a returned document's title and abstract never reaches it.
+	// A dense text under either may still lose its tail to the engine, as every search did before 0.9.144.
 	// ⚠ QUERY_WORDS is a placeholder until patent-search's I-6c (120 against 150 words) reports.
 	const QUERY_WORDS = 150;
 	const QUERY_MAX_CHARS = 1300;
+	const QUERY_TRIM_CHARS = 1500;
 	const DEEP_FEATURES_MAX = 3;
 	const QUERY_SHAPE = `a title, a full stop, then an abstract of at most ${QUERY_WORDS} words, in English, as on the `
 		+ "front page of a patent application";
@@ -2328,10 +2333,10 @@ export default function (pi: ExtensionAPI) {
 	// Code-built text (a returned document's title and abstract, a feature read against one) is cut at a word
 	// boundary to what the engine reads, so what is approved and recorded is what is searched.
 	function capQuery(q: string): string {
-		if (q.length <= QUERY_MAX_CHARS) return q;
-		const cut = q.slice(0, QUERY_MAX_CHARS);
+		if (q.length <= QUERY_TRIM_CHARS) return q;
+		const cut = q.slice(0, QUERY_TRIM_CHARS);
 		const sp = cut.lastIndexOf(" ");
-		return (sp > QUERY_MAX_CHARS * 0.8 ? cut.slice(0, sp) : cut).trimEnd();
+		return (sp > QUERY_TRIM_CHARS * 0.8 ? cut.slice(0, sp) : cut).trimEnd();
 	}
 
 	// `about` is what DISTINGUISHES this leg, which is not the same as the start of its query: once short

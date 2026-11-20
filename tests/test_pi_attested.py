@@ -845,13 +845,16 @@ def test_a_query_longer_than_the_engine_reads_is_refused_or_trimmed():
         "const longQ = 'word '.repeat(400).trim();\n"
         "const okQ = 'Glucose monitor. A wrist worn device measuring glucose by infrared light.';\n"
         "const cut = capQuery(longQ);\n"
-        "console.log(JSON.stringify({ cap: QUERY_MAX_CHARS, refusal: queryTooLong(longQ, 'Feature 2'),\n"
+        "console.log(JSON.stringify({ cap: QUERY_TRIM_CHARS, refuse: QUERY_MAX_CHARS, refusal: queryTooLong(longQ, 'Feature 2'),\n"
         "  ok: queryTooLong(okQ, 'x'), okCut: capQuery(okQ) === okQ, cutLen: cut.length,\n"
         "  cutWhole: longQ.startsWith(cut) && !cut.endsWith(' ') && longQ.charAt(cut.length) === ' ' }));")
     assert out["ok"] == "" and out["okCut"] is True
     assert "Feature 2 is" in out["refusal"] and "Nothing was sent" in out["refusal"]
     assert "in English" in out["refusal"], "the refusal does not tell the assistant the shape to rewrite in"
     assert out["cutLen"] <= out["cap"]
+    # The trim never cuts earlier than the engine (99.9th percentile of characters per 256 tokens, 1,486,
+    # rounded up), and it is never below the refusal backstop for what the assistant writes.
+    assert out["cap"] >= 1486 and out["cap"] >= out["refuse"]
     assert out["cutWhole"] is True, "the trim cut through a word"
 
 

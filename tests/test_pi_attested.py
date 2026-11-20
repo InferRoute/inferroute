@@ -854,7 +854,21 @@ def test_a_query_longer_than_the_engine_reads_is_refused_or_trimmed():
     assert out["cutLen"] <= out["cap"]
     # The trim never cuts earlier than the engine (99.9th percentile of characters per 256 tokens, 1,486,
     # rounded up), and it is never below the refusal backstop for what the assistant writes.
-    assert out["cap"] >= 1486 and out["cap"] >= out["refuse"]
+    assert out["cap"] >= 1486
+    # The refusal is a shape check, set just above the longest real 150-word draft (I-6c cd53569: max 1,443
+    # characters, rounded up to 1,500; anteriora-lead 21 Nov), and never below the trim: whatever is let
+    # through is sent, whole or trimmed, never refused.
+    assert out["refuse"] == 1500 and out["refuse"] >= out["cap"]
+    edge = _run_deep_plan(
+        "const at = ('Glucose monitor. ' + 'word '.repeat(400)).slice(0, QUERY_MAX_CHARS);\n"
+        "const over = at + 'x';\n"
+        "console.log(JSON.stringify({ atLen: at.length, atRefused: queryTooLong(at, 'The query'),\n"
+        "  atSent: capQuery(at), overLen: over.length, overRefused: queryTooLong(over, 'The query'),\n"
+        "  real: queryTooLong('T. ' + 'x'.repeat(1440), 'The query') }));")
+    assert edge["atLen"] == 1500 and edge["atRefused"] == "", "a draft at the threshold was refused"
+    assert len(edge["atSent"]) <= out["cap"], "a draft at the threshold was sent longer than the trim"
+    assert edge["overLen"] == 1501 and "Nothing was sent" in edge["overRefused"]
+    assert edge["real"] == "", "the longest measured real draft (1,443 characters) would be refused"
     assert out["cutWhole"] is True, "the trim cut through a word"
 
 

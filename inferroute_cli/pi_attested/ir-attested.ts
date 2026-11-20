@@ -2018,7 +2018,7 @@ export default function (pi: ExtensionAPI) {
 		offices?: string[];
 	}): Promise<{ sp: SearchProof; out: SearchVerdict; earlier: Map<string, number> }> {
 		const { k, ctx, signal } = o;
-		// Never more than the engine reads (see QUERY_MAX_CHARS): what is approved and recorded is what is searched.
+		// Never more than the engine reads (see QUERY_TRIM_CHARS): what is approved and recorded is what is searched.
 		const text = capQuery(o.text);
 		const feature = o.feature ?? "";
 		const like = o.like ?? "";
@@ -2311,22 +2311,29 @@ export default function (pi: ExtensionAPI) {
 	// prefix and special tokens included): 256 tokens are about 944 characters for a dense text (5th
 	// percentile of characters per token), 1,101 typical, 1,287 at the 95th, 1,376 at the 99th, 1,486 at the
 	// 99.9th. Two numbers, for two rules (anteriora-lead, 20 Nov):
-	// - QUERY_MAX_CHARS refuses a query the ASSISTANT wrote. 1,300 is a backstop for the shape, just above the
-	//   95th percentile; the word target keeps drafts far below it.
+	// - QUERY_MAX_CHARS refuses a query the ASSISTANT wrote. It catches the shape (a pasted description, which
+	//   I-6 measured as losing about 0.10), not a long abstract: patent-search I-6c (cd53569, 21 Nov) found a
+	//   150-word draft the engine cuts still beats a 120-word draft that fits, so drafts are never refused for
+	//   length alone. Set just above the longest real draft (anteriora-lead, 21 Nov): 1,466 drafts written to
+	//   QUERY_SHAPE (title + abstract, one local model, temperature 0) measured p50 1,071, p99 1,332, p99.9
+	//   1,409, max 1,443 characters (2 of 1,466 stopped by the drafting run's 300-token output limit); the max
+	//   rounded up to the next 100 is 1,500. It must never fall below the trim, so anything it lets through
+	//   is sent whole or trimmed, never refused.
 	// - QUERY_TRIM_CHARS cuts text THIS CODE builds, and must never cut earlier than the engine would: the
 	//   99.9th percentile rounded up, 1,500 — also where the index builder already cuts every served document
 	//   text, so a returned document's title and abstract never reaches it.
 	// A dense text under either may still lose its tail to the engine, as every search did before 0.9.144.
-	// ⚠ QUERY_WORDS is a placeholder until patent-search's I-6c (120 against 150 words) reports.
+	// QUERY_WORDS: patent-search I-6c (cd53569, 21 Nov): 120 words found fewer citations than 150 (−0.009
+	// [−0.016, −0.002] recall@100), so 150 stays.
 	const QUERY_WORDS = 150;
-	const QUERY_MAX_CHARS = 1300;
+	const QUERY_MAX_CHARS = 1500;
 	const QUERY_TRIM_CHARS = 1500;
 	const DEEP_FEATURES_MAX = 3;
 	const QUERY_SHAPE = `a title, a full stop, then an abstract of at most ${QUERY_WORDS} words, in English, as on the `
 		+ "front page of a patent application";
 	function queryTooLong(q: string, what: string): string {
 		return q.length > QUERY_MAX_CHARS
-			? `${what} is ${q.length} characters, longer than the ${QUERY_MAX_CHARS} the search engine reads; write it as `
+			? `${what} is ${q.length} characters, longer than any abstract of the requested length (at most ${QUERY_MAX_CHARS}); write it as `
 				+ `${QUERY_SHAPE}. Nothing was sent.`
 			: "";
 	}

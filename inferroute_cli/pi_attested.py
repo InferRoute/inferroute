@@ -72,7 +72,7 @@ GENERAL_FILE = Path(__file__).resolve().parent / "pi_attested" / "general.md"
 INTAKE_FILE = Path(__file__).resolve().parent / "pi_attested" / "intake.md"
 CONTRACT_FILE = Path(__file__).resolve().parent / "pi_attested" / "contract.md"
 PINNED_PREAMBLE_SHA = "02c4257239c895fd11e63a13f1870bf3c7bd932c391591495325a72b951290e1"
-PINNED_CONTRACT_SHA = "1dae68054a5d0deba1ddcd4dc8aae90950c266e3acb0f7c78a1f62138ecd747e"
+PINNED_CONTRACT_SHA = "08e625509b65f29d84f67fa3096e01d28b9694a411656217cd424fefe19527d0"
 
 
 def _strip_comments(text: str) -> str:

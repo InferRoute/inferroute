@@ -642,7 +642,7 @@ def test_the_deep_search_always_puts_the_whole_description_first():
     query that search would have made, so it is always the first leg — the widening is additional, never a
     substitution of clever fragments for the obvious query."""
     out = _run_deep_plan(
-        "const p = deepPlan('A wrist worn device measuring blood glucose by infrared light absorption.', []);\n"
+        "const p = deepPlan('A wrist worn device measuring blood glucose by infrared light absorption.', [], []);\n"
         "console.log(JSON.stringify({ first: p.legs[0], n: p.legs.length, notes: p.notes }));")
     assert out["first"]["feature"] == "the disclosure as a whole"
     assert out["first"]["text"].startswith("A wrist worn device")
@@ -651,25 +651,30 @@ def test_the_deep_search_always_puts_the_whole_description_first():
     assert any("marked relevant" in n for n in out["notes"])
 
 
-def test_features_and_the_tail_of_a_long_description_each_get_their_own_query():
-    """Two reaching failures a single query has: an enumerated feature is diluted by the rest of the text, and
-    a long description is truncated upstream so its tail — where the distinguishing features usually are — is
-    never searched at all. Both become their own sealed queries."""
-    text = ("A wrist worn device measuring blood glucose by infrared absorption.\n"
-            "1. an emitter directing infrared light through the wearer's skin at two distinct wavelengths\n"
-            "2. a detector sampling returned intensity and rejecting motion artefacts by correlation\n")
-    tail = " ".join(f"Sentence number {i} describing a further distinguishing element of the apparatus." for i in range(40))
+def test_each_feature_the_assistant_wrote_is_its_own_query_and_the_code_cuts_nothing():
+    """0.9.144, design (a): the assistant writes the invention's English abstract and up to three features,
+    each its own short English abstract. The planner puts each as written and cuts nothing out of the text:
+    no windows, no sentences picked by an English-stem regex, no anchor glued on. Those code-built legs sent
+    the professional's own words out, and on German and French prose the regex found no feature at all in
+    most texts (patent-search I-6d, 20 Nov)."""
+    abstract = ("Wrist-worn glucose monitor. A wearable device measures blood glucose without piercing the skin "
+                "by passing infrared light through tissue at two wavelengths. " * 3).strip()
+    feats = ["Dual-wavelength infrared emitter. An emitter directs light at two wavelengths chosen to separate "
+             "glucose absorption from water absorption.",
+             "Motion-gated sampling. A motion sensor rejects optical samples taken during movement before the "
+             "glucose concentration is computed.",
+             "Handset link. The measured concentration is sent to a paired handset over a low energy radio link.",
+             "A fourth feature beyond the limit of three, which must not be searched on its own at all."]
     out = _run_deep_plan(
-        f"const legs = deepPlan({json.dumps(text + tail)}, []).legs;\n"
-        "console.log(JSON.stringify(legs));")
-    feats = [l for l in out if l["feature"] == "one feature on its own"]
-    assert any("two distinct wavelengths" in f["text"] for f in feats)
-    assert any("motion artefacts" in f["text"] for f in feats)
-    # The enumerated line is searched WITHOUT its list marker: "1. " is not part of the invention.
-    assert not any(f["text"].startswith("1.") or f["text"].startswith("2.") for f in feats)
-    windows = [l for l in out if l["feature"] == "part of the description"]
-    assert windows, "a long description was not split, so its tail is never searched"
-    assert any("Sentence number 39" in w["text"] for w in windows), "the tail of the text reached no query"
+        f"const p = deepPlan({json.dumps(abstract)}, {json.dumps(feats)}, []);\n"
+        "console.log(JSON.stringify({legs: p.legs, notes: p.notes}));")
+    legs = out["legs"]
+    assert legs[0]["feature"] == "the disclosure as a whole" and legs[0]["text"] == abstract
+    feat_legs = [l for l in legs if l["feature"] == "one feature on its own"]
+    assert [l["text"] for l in feat_legs] == feats[:3], "a feature was not put exactly as the assistant wrote it"
+    assert len(legs) == 4, f"the planner made queries nobody wrote: {[l['feature'] for l in legs]}"
+    assert not any(l["feature"] == "part of the description" for l in legs), "the description was cut into windows"
+    assert any("3 feature(s) searched on their own" in n for n in out["notes"])
 
 
 def test_only_documents_the_professional_marked_relevant_are_walked():
@@ -680,8 +685,8 @@ def test_only_documents_the_professional_marked_relevant_are_walked():
     out = _run_deep_plan(
         "docText.set('US-A1', 'Replaying recorded agent traces to improve a sealed model');\n"
         "docText.set('US-B2', 'Something the attorney set aside as not relevant');\n"
-        "const legs = deepPlan('A wrist worn device measuring blood glucose by infrared light.', ['US-A1']).legs;\n"
-        "const unknown = deepPlan('A wrist worn device measuring blood glucose by infrared light.', ['US-NOTSEEN']).legs;\n"
+        "const legs = deepPlan('A wrist worn device measuring blood glucose by infrared light.', [], ['US-A1']).legs;\n"
+        "const unknown = deepPlan('A wrist worn device measuring blood glucose by infrared light.', [], ['US-NOTSEEN']).legs;\n"
         "console.log(JSON.stringify({ legs, unknown }));")
     likes = [l for l in out["legs"] if l.get("like")]
     assert [l["like"] for l in likes] == ["US-A1"]
@@ -709,64 +714,47 @@ def test_a_mark_that_is_not_relevant_is_not_a_seed():
 
 def test_a_press_is_bounded_and_never_puts_the_same_query_twice():
     """The fan-out is capped because the sealed machine runs on a schedule and the page stops claiming work
-    after two minutes of silence. Duplicates are dropped as well: on a short description the whole text and
-    its single window are the same query, and paying for it twice buys nothing."""
-    long_text = " ".join(f"Sentence {i} describing an element of the apparatus in some detail." for i in range(60))
+    after two minutes of silence. Duplicates are dropped as well: a feature written identically to the whole
+    abstract is the same query, and paying for it twice buys nothing."""
+    abstract = "Glucose monitor. A wrist worn device measuring blood glucose by infrared light through tissue."
+    feats = [f"Feature {i}. A distinct element number {i} of the wrist worn glucose apparatus." for i in range(3)]
     marks = ", ".join(f"'US-{i}'" for i in range(12))
     out = _run_deep_plan(
         "".join(f"docText.set('US-{i}', 'A prior document about element number {i} of an apparatus');\n" for i in range(12))
-        + f"const many = deepPlan({json.dumps(long_text)}, [{marks}]).legs;\n"
-        "const short = deepPlan('A wrist worn device measuring blood glucose by light.', []).legs;\n"
-        "console.log(JSON.stringify({ n: many.length, cap: DEEP_MAX, short: short.length,\n"
+        + f"const many = deepPlan({json.dumps(abstract)}, {json.dumps(feats)}, [{marks}]).legs;\n"
+        + f"const dup = deepPlan({json.dumps(abstract)}, [{json.dumps(abstract)}], []).legs;\n"
+        "console.log(JSON.stringify({ n: many.length, cap: DEEP_MAX, dup: dup.length,\n"
         "  uniq: new Set(many.map(l => l.text)).size }));")
     assert out["n"] == out["cap"], f"a press planned {out['n']} queries against a cap of {out['cap']}"
     assert out["uniq"] == out["n"], "the same query was planned twice in one press"
-    assert out["short"] == 1, "a short description was searched more than once for the same text"
+    assert out["dup"] == 1, "a feature identical to the abstract was searched twice"
 
 
-def test_a_prose_disclosure_still_gets_its_features_searched_on_their_own():
-    """Henry ran a real deep search on 24 Sep and it put THREE queries where eight were allowed. The cause
-    was that deepElements only finds what an author numbered, and a disclosure written as paragraphs has
-    nothing numbered — so the common case got the whole text plus a window or two, barely wider than one
-    search. Sentences carrying a distinct technical assertion are now searched on their own, spread across
-    the text rather than taken from the front. Still deterministic: the same sentences every time."""
-    prose = (
-        "A wrist worn device measures blood glucose without piercing the skin. "
-        "An emitter directs infrared light through the wearer's tissue at two distinct wavelengths chosen to "
-        "separate glucose absorption from water absorption. "
-        "A detector samples the returned intensity and determines a concentration by comparing the two bands. "
-        "A motion sensor is coupled to the detector so that samples taken during movement are rejected before "
-        "the concentration is computed. "
-        "The device transmits the result to a paired handset over a low energy radio link."
-    )
+def test_the_planner_sends_nothing_it_was_not_given_whatever_the_language():
+    """Before 0.9.144 the planner read the professional's text and cut queries out of it. Given German prose
+    it found no feature in 73% of texts (an English-stem regex) and still sent two 700-character windows of
+    the original words. Now it puts only what the assistant wrote: given no features, one query, and it
+    says why the press is that size."""
+    german = ("Eine am Handgelenk getragene Vorrichtung misst den Blutzucker, ohne die Haut zu durchstechen. "
+              "Ein Sender richtet Infrarotlicht bei zwei Wellenlaengen durch das Gewebe. " * 12)
     out = _run_deep_plan(
-        f"const p = deepPlan({json.dumps(prose)}, []);\n"
+        f"const p = deepPlan({json.dumps(german)}, [], []);\n"
         "console.log(JSON.stringify({legs: p.legs, notes: p.notes}));")
-    feats = [l for l in out["legs"] if l["feature"] == "one feature on its own"]
-    assert feats, "a prose disclosure got no feature searched on its own"
-    assert len(out["legs"]) > 2, "a prose disclosure is still barely wider than one search"
-    assert any("read out of its sentences" in n for n in out["notes"])
-    # Spread ACROSS the disclosure, not taken from the front — the same failure the windows had, and the
-    # distinguishing features are usually near the end. The last qualifying sentence must be reachable.
-    assert any("paired handset" in f["text"] for f in feats), \
-        "the features were taken from the front, so the end of the disclosure is never searched on its own"
-    # Deterministic: the same disclosure plans the same queries.
-    again = _run_deep_plan(f"console.log(JSON.stringify(deepPlan({json.dumps(prose)}, []).legs));")
-    assert [l["text"] for l in again] == [l["text"] for l in out["legs"]]
+    assert len(out["legs"]) == 1, f"the planner cut queries out of the text: {[l['feature'] for l in out['legs']]}"
+    assert any("none was given" in n for n in out["notes"])
 
 
 def test_the_press_says_why_it_stopped_where_it_did():
     """Being told only "three sealed queries ran" reads as the search giving up. The reasons are the part
-    the professional can act on — number the features, mark a document — so they are reported, not inferred."""
+    the professional can act on — give the features, mark a document — so they are reported, not inferred."""
     bare = "A device that measures something using a method and returns a value to the user somehow."
     out = _run_deep_plan(
-        f"const p = deepPlan({json.dumps(bare)}, []);\n"
+        f"const p = deepPlan({json.dumps(bare)}, [], []);\n"
         "console.log(JSON.stringify({n: p.legs.length, cap: DEEP_MAX, notes: p.notes}));")
     joined = " ".join(out["notes"])
     assert out["n"] < out["cap"]
-    # Each of the three sources accounts for itself, including when it contributed nothing.
+    # Each source accounts for itself, including when it contributed nothing.
     assert "feature" in joined
-    assert "split" in joined or "one query" in joined
     assert "marked relevant" in joined
 
 
@@ -797,10 +785,9 @@ def test_a_leg_says_which_feature_not_only_that_it_was_one():
     Those are CATEGORIES; they repeat by design. A trace where two entries are indistinguishable is not a
     trace, and this one exists because the professional asked to see what the search actually did."""
     out = _run_deep_plan(
-        "const legs = deepPlan('A wrist worn device measures blood glucose without piercing the skin. "
-        "An emitter directs infrared light through tissue at two wavelengths chosen to separate glucose "
-        "from water absorption. A detector samples returned intensity and determines a concentration by "
-        "comparing the bands.', []).legs;\n"
+        "const legs = deepPlan('Glucose monitor. A wrist worn device measures blood glucose without piercing "
+        "the skin.', ['Dual-wavelength emitter. An emitter directs infrared light through tissue at two "
+        "wavelengths.', 'Band comparison. A detector determines a concentration by comparing the bands.'], []).legs;\n"
         "console.log(JSON.stringify(legs.map(deepAbout)));")
     assert len(out) == len(set(out)), f"two legs describe themselves identically: {out}"
     assert all(a for a in out), "a leg has no description at all"
@@ -849,43 +836,43 @@ console.log(JSON.stringify(out));
     assert got[""][1] == "the index"
 
 
-def test_a_short_feature_is_searched_with_its_subject_attached():
-    """A real press on 24 Sep put "Pool bound commitment & epoch pinning" as a query and the sealed search
-    returned literal swimming-pool art. The feature was not wrong — it was a HEADING, and a heading torn
-    out of its document means whatever its words mean in general English.
-
-    So a short feature is searched with the disclosure's subject attached. Deterministic, no model, and it
-    is the difference between asking about an entitlement pool and asking about swimming."""
-    disclosure = (
-        "# Attest Dynamics & Issuance Interlock\n"
-        "Enclave-computed issuance interlock governing entitlement pool consumption, so that a pool bound "
-        "commitment is pinned to an epoch and cannot be replayed.\n\n"
-        "1. Pool bound commitment & epoch pinning\n"
-        "2. Measurement reference verification as issuance precondition\n")
+def test_a_query_longer_than_the_engine_reads_is_refused_or_trimmed():
+    """The served encoder reads about 256 tokens and silently drops the rest, and a model treats "at most
+    150 words" as a target (I-6b: median 151). So a query the ASSISTANT wrote is refused over the cap,
+    nothing sent, and told the shape to rewrite it in; text the CODE builds (a document read against a
+    feature) is cut at a word boundary, so what is approved and recorded is what is searched."""
     out = _run_deep_plan(
-        f"const p = deepPlan({json.dumps(disclosure)}, []);\n"
-        "console.log(JSON.stringify(p.legs));")
-    feats = [l for l in out if l["feature"] == "one feature on its own"]
-    assert feats, "no feature was searched on its own"
-    bare = [f for f in feats if f["text"].strip().lower().startswith("pool bound")]
-    assert not bare, "a heading was searched without the subject that disambiguates it"
-    anchored = [f for f in feats if "entitlement pool consumption" in f["text"] and "Pool bound" in f["text"]]
-    assert anchored, f"the feature lost its subject: {[f['text'][:70] for f in feats]}"
+        "const longQ = 'word '.repeat(400).trim();\n"
+        "const okQ = 'Glucose monitor. A wrist worn device measuring glucose by infrared light.';\n"
+        "const cut = capQuery(longQ);\n"
+        "console.log(JSON.stringify({ cap: QUERY_MAX_CHARS, refusal: queryTooLong(longQ, 'Feature 2'),\n"
+        "  ok: queryTooLong(okQ, 'x'), okCut: capQuery(okQ) === okQ, cutLen: cut.length,\n"
+        "  cutWhole: longQ.startsWith(cut) && !cut.endsWith(' ') && longQ.charAt(cut.length) === ' ' }));")
+    assert out["ok"] == "" and out["okCut"] is True
+    assert "Feature 2 is" in out["refusal"] and "Nothing was sent" in out["refusal"]
+    assert "in English" in out["refusal"], "the refusal does not tell the assistant the shape to rewrite in"
+    assert out["cutLen"] <= out["cap"]
+    assert out["cutWhole"] is True, "the trim cut through a word"
 
 
-def test_a_long_feature_is_not_padded_with_the_subject():
-    """Anchoring is for features too short to say what they are about. A feature that already carries its
-    own context would only be diluted by repeating the subject in front of it."""
-    long_feature = ("An emitter directs infrared light through the wearer's tissue at two distinct "
-                    "wavelengths chosen to separate glucose absorption from water absorption, and the "
-                    "detector rejects samples taken during movement before any concentration is computed.")
-    disclosure = f"A wrist worn device measures blood glucose without piercing the skin at all.\n\n- {long_feature}\n"
-    out = _run_deep_plan(
-        f"const p = deepPlan({json.dumps(disclosure)}, []);\n"
-        "console.log(JSON.stringify(p.legs));")
-    feats = [l for l in out if l["feature"] == "one feature on its own"]
-    assert any(f["text"].startswith("An emitter directs") for f in feats), \
-        f"a long feature was padded with the subject: {[f['text'][:60] for f in feats]}"
+def test_every_query_the_assistant_writes_is_checked_before_anything_is_sent():
+    """A press that sent its first queries and then refused the fourth would be half a survey nobody asked
+    for. So the deep tool checks the abstract, every feature and every composed query BEFORE it verifies or
+    sends anything, and the single search refuses an over-long query the same way (but not a `like`
+    search, whose text is a returned document's and is trimmed, not the assistant's to rewrite)."""
+    ts = (Path(PA.__file__).resolve().parent / "pi_attested" / "ir-attested.ts").read_text()
+    start = ts.index('name: "deep_prior_art_search"')
+    body = ts[start:start + ts[start:].index("renderResult(result, _options, theme)")]
+    check = body.index("const long = queryTooLong(q, what);")
+    assert check < body.index("searchCall(\"/matter/state\""), "queries are checked after the press started"
+    assert check < body.index("await sealedSearch(")
+    assert "...given.map((f, i) => [f, `Feature ${i + 1}`])" in body
+    assert "...(params.queries ?? []).map(" in body
+    single = ts[ts.index('name: "prior_art_search"'):ts.index('name: "read_patent"')]
+    assert "if (!like) {\n\t\t\t\tconst long = queryTooLong(text, \"The query\");" in single
+    # And whatever reaches the engine is never longer than it reads.
+    seal = ts[ts.index("async function sealedSearch("):ts.index("async function sealedSearch(") + 1200]
+    assert "const text = capQuery(o.text);" in seal
 
 
 def test_the_client_side_planner_is_marked_as_the_engine_s_to_own():
@@ -901,8 +888,7 @@ def test_the_client_side_planner_is_marked_as_the_engine_s_to_own():
     assert "DELETED rather than maintained" in block
     assert "do not add a" in block
     # The marker must sit with the thing it governs, not in a comment elsewhere in the file.
-    assert ts.index("⚠ PROVISIONAL") < ts.index("function deepWindows")
-    assert ts.index("function deepSentences") > ts.index("⚠ PROVISIONAL")
+    assert ts.index("⚠ PROVISIONAL") < ts.index("function deepPlan(")
 
 
 def test_the_extension_measures_what_each_leg_contributed_not_what_it_returned():
@@ -1049,11 +1035,12 @@ def test_a_follow_up_press_leads_with_the_marks_instead_of_the_disclosure():
     out = _run_deep_plan(
         "docText.set('US-A1','A wrist strap holding an infrared emitter against the skin surface.');\n"
         "docText.set('US-B2','A photodiode array reading reflected light through living tissue.');\n"
-        "const text = '1. A wrist worn device measuring blood glucose.\\n"
-        "2. An infrared emitter under the strap.\\n3. A photodiode reading the reflection.';\n"
-        "const full = deepPlan(text, ['US-A1']);\n"
-        "const foc = deepPlanFocused(text, ['US-A1','US-B2'], ['US-B2']);\n"
-        "const none = deepPlanFocused(text, ['US-NOTSEEN'], ['US-NOTSEEN']);\n"
+        "const text = 'Glucose monitor. A wrist worn device measuring blood glucose with infrared light.';\n"
+        "const feats = ['Strap emitter. An infrared emitter held under the wrist strap against the skin.',\n"
+        "               'Reflection reader. A photodiode reading infrared light reflected from the wrist tissue.'];\n"
+        "const full = deepPlan(text, feats, ['US-A1']);\n"
+        "const foc = deepPlanFocused(text, feats, ['US-A1','US-B2'], ['US-B2']);\n"
+        "const none = deepPlanFocused(text, feats, ['US-NOTSEEN'], ['US-NOTSEEN']);\n"
         "console.log(JSON.stringify({\n"
         "  fullHasWhole: full.legs.some(l => l.feature === 'the disclosure as a whole'),\n"
         "  focHasWhole: foc.legs.some(l => l.feature === 'the disclosure as a whole'),\n"
@@ -1096,10 +1083,10 @@ def test_the_follow_up_shape_is_chosen_from_the_text_and_marks_of_the_last_press
     start = ts.index('name: "deep_prior_art_search"')
     body = ts[start:start + ts[start:].index("renderResult(result, _options, theme)")]
 
-    assert "last.text_key === deepTextKey(text)" in body
+    assert "last.text_key === deepTextKey(planText)" in body
     assert "last.marks_key !== deepMarksKey(relevant)" in body
     assert "relevant.length > 0" in body, "a follow-up with nothing marked would plan no queries at all"
-    assert "deepPlanFocused(text, relevant, fresh) : deepPlan(text, relevant)" in body
+    assert "deepPlanFocused(text, given, relevant, fresh) : deepPlan(text, given, relevant)" in body
     # A COMPOSED generation is not derived from the description and the marks, so it is chosen first and
     # the repeat guard must not apply to it — or round two would be refused as a duplicate of round one.
     assert "const plan = composed.length ? deepPlanComposed(" in body
@@ -1109,7 +1096,7 @@ def test_the_follow_up_shape_is_chosen_from_the_text_and_marks_of_the_last_press
     # documents instead of the disclosure.
     assert 'shape: composed.length ? "composed from the last round"' in body
     assert 'followUp ? "focused on your marks" : "the whole disclosure"' in body
-    assert "text_key: deepTextKey(text)" in body
+    assert "text_key: deepTextKey(planText)" in body
 
     # The earlier marks are read back through the function that wrote them, not by indexing a structure.
     assert "function deepMarksOf(" in ts
@@ -1325,19 +1312,20 @@ def test_the_press_says_which_leg_is_the_ranking():
     # EIGHT registered combinations under ONE fusion rule were tested — not all combinations. The first
     # wording said "beats any combination", which claims a universal from a sample of eight and would be
     # falsified by a single better fusion. sealed-research caught it; e109 exists to try exactly that.
-    assert "no tested " in body and "combination of these queries beat it" in body
+    # 0.9.144: the "no tested combination" claim graded the code-built legs, which are gone. The sentence
+    # now names the benchmark as being about the earlier queries and quotes no reach figure.
+    assert "with an earlier way of building " in body and "these queries, merging did not improve" in body
+    assert "has not been measured yet" in body
     assert "beats any combination" not in raw   # raw: the old wording must not return, even in a comment
     # A measured claim in an auditor-facing document carries its date, so a reader months later can ask
     # whether it still holds rather than assume. sealed-research has registered notifying this lane
     # before any fusion result ships; until then the date is what lets the sentence age honestly.
     assert "on a benchmark measured 2026-09-25" in body
-    assert "That date is part of the claim" in body
-    assert "it is a measurement, it can be superseded" in body
     assert "The others are " in body and "REACH, not " in body   # the sentence wraps
     # "measurably" asserted a detected effect the bench never powered; corrected 25 Sep. The reason the
     # legs are listed separately is not the size of that deficit -- it is that a merge hides which query
     # reached what, which is true whatever the number turns out to be.
-    assert "merging them did not improve on the first " in body   # the sentence wraps
+    assert "a merged list hides which " in body
     assert "measurably bur" not in raw          # raw, same reason
     # A focused or composed press has no whole-disclosure leg, so the sentence must be conditional.
     assert 'legs.some((l) => l.feature === "the disclosure as a whole")' in body
@@ -1537,16 +1525,19 @@ def test_a_like_query_is_seeded_with_the_held_abstract_not_the_title():
     assert "text?: string" in ts and 'text: typeof (h as { text?: unknown }).text === "string"' in ts
 
 
-def test_the_reach_figure_does_not_vouch_for_a_leg_it_never_measured():
-    """The 52.8% fan-out reach was measured on legs composed from the DISCLOSURE. A leg that walks outward
-    from a marked document is a different mechanism — sealed-research's own marked-document arm was a
-    server-side graph teleport with no text at all. The sentence said "the others ... 52.8%", which vouched
-    for a marked-document leg whenever one was in the press."""
+def test_the_reach_figure_does_not_vouch_for_legs_it_never_measured():
+    """The 52.8% fan-out reach was measured on legs the code cut from the DISCLOSURE (features, sentences,
+    windows), and before that the sentence had to be scoped away from marked-document legs it never saw.
+    0.9.144 removes those code-built legs: the assistant now writes the features as English abstracts, which
+    patent-search's I-6d measures. Until it reports, the professional is shown no reach figure at all."""
     ts = (Path(PA.__file__).resolve().parent / "pi_attested" / "ir-attested.ts").read_text()
-    assert "legs.some((l) => l.like)" in ts, "the figure must be scoped on whether a like-leg is present"
-    assert "composed from your description (52.8% against 38.4%)" in ts
-    assert "that measurement does " in ts and "not cover them" in ts
-
+    start = ts.index('name: "deep_prior_art_search"')
+    raw = ts[start:start + ts[start:].index("renderResult(result, _options, theme)")]
+    # What the professional reads: the code without its comments (which keep the history of the figure).
+    code = "\n".join(l for l in raw.splitlines() if not l.lstrip().startswith("//"))
+    body = re.sub(r'"\s*\+\s*"', "", code)
+    assert "52.8%" not in body and "38.4%" not in body, "a reach figure for legs that no longer exist is still shown"
+    assert "How much the queries built this way add has not been measured yet." in body
 
 def test_the_agent_cannot_write_outside_the_matter_without_the_kernels_help():
     """Henry, 2026-10-01: "cant we just limit read access at the agent level?"

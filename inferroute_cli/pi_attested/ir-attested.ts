@@ -2016,7 +2016,9 @@ export default function (pi: ExtensionAPI) {
 		// undefined and the engine searches every office; it is the only source mainNotRun may be derived from.
 		offices?: string[];
 	}): Promise<{ sp: SearchProof; out: SearchVerdict; earlier: Map<string, number> }> {
-		const { text, k, ctx, signal } = o;
+		const { k, ctx, signal } = o;
+		// Never more than the engine reads (see QUERY_MAX_CHARS): what is approved and recorded is what is searched.
+		const text = capQuery(o.text);
 		const feature = o.feature ?? "";
 		const like = o.like ?? "";
 		let verified: SearchVerdict;
@@ -2099,7 +2101,9 @@ export default function (pi: ExtensionAPI) {
 		name: "prior_art_search",
 		label: "Prior-art search (sealed)",
 		description:
-			"Search published patents for prior art related to a technical description. The description is sealed on " +
+			"Search published patents for prior art related to a technical description. Write `text` in English whatever " +
+			"language the disclosure or the conversation is in, as a title, a full stop, then an abstract of at most " +
+			"150 words, as on the front page of a patent application. The description is sealed on " +
 			"the user's machine to a search enclave that this machine verifies first; the user approves the first query " +
 			"to each enclave. Returns references with publication numbers and titles, numbered as searches in this session, " +
 			"noting documents an earlier search already returned. To cover one feature of the disclosure, search it on its " +
@@ -2110,12 +2114,12 @@ export default function (pi: ExtensionAPI) {
 			"related art; it does not certify completeness or absence.",
 		promptSnippet: "Search published patents for related prior art (sealed, user-approved)",
 		promptGuidelines: [
-			"Use prior_art_search when the user asks for prior art, related patents, or novelty context for a technical idea; pass a self-contained technical description of at least a few sentences.",
+			"Use prior_art_search when the user asks for prior art, related patents, or novelty context for a technical idea. Write `text` in English, whatever language the disclosure is in: a title, a full stop, then an abstract of at most 150 words, as on the front page of a patent application. To search one feature, write that abstract about that feature alone.",
 			"Do not describe prior_art_search results as proving novelty or the absence of prior art.",
 		],
 		// No cutoff parameter: the date bound is the matter's, held by the host verifier, not the model's to set.
 		parameters: Type.Object({
-			text: Type.Optional(Type.String({ description: "REQUIRED unless `like` is given: a self-contained technical description to search for (20 characters or more). `feature` only names the search; it is not searched." })),
+			text: Type.Optional(Type.String({ description: "REQUIRED unless `like` is given: the query, in English whatever the disclosure's language — a title, a full stop, then an abstract of at most 150 words, as on the front page of a patent application. Longer than the search engine reads is refused. `feature` only names the search; it is not searched." })),
 			feature: Type.Optional(Type.String({ description: "A short name — a few words, under 80 characters — for the one feature of the disclosure this search covers; a longer one is shortened" })),
 			like: Type.Optional(Type.String({ description: "A publication number returned by a search on this matter, in this session or an earlier one: search for documents like it" })),
 			depth: Type.Optional(Type.String({ description: "How many references: quick 10 (default), standard 25, broad 50" })),
@@ -2151,6 +2155,10 @@ export default function (pi: ExtensionAPI) {
 			}
 			if (text.length < 20) {
 				throw new Error("prior_art_search needs a self-contained description of 20 characters or more, or `like` with a publication number a search on this matter returned; nothing was sent");
+			}
+			if (!like) {
+				const long = queryTooLong(text, "The query");
+				if (long) throw new Error(long);
 			}
 			// The hints, normalised rather than refused (see the schema): a long label is cut at a word, an
 			// unknown depth word means the default, and k is held to what the search machine serves (1-50).
@@ -2258,9 +2266,9 @@ export default function (pi: ExtensionAPI) {
 	//
 	// Measured, on our own agent-loop experiments: the loop is good at REACHING (pool reachability
 	// 0.27→0.41) and bad at JUDGING (its model-judge kept 0.062 of the keep-set). So this reaches widely
-	// and judges nothing. The model chooses to call it and supplies the description, exactly as it does for
-	// a single search; from that moment every sub-query is a deterministic function of that text and of the
-	// professional's own marks. Nothing here reads a result and decides what to ask next — which is what
+	// and judges nothing. The model chooses to call it and writes the queries (the invention's English
+	// abstract and its features), exactly as it does for a single search; from that moment every sub-query
+	// is a deterministic function of what it wrote and of the professional's own marks. Nothing here reads a result and decides what to ask next — which is what
 	// keeps the signed statements a record of what was searched rather than of something's opinion.
 	//
 	// The fan-out is bounded (DEEP_MAX) for two reasons that are not about cost: the sealed machine runs on
@@ -2269,9 +2277,9 @@ export default function (pi: ExtensionAPI) {
 	// ⚠ PROVISIONAL — this planning belongs to the search engine, not to this file.
 	//
 	// Henry, 24 Sep: the agentic deep search must be the SAME object sealed-research optimises through its
-	// R&D. Everything below that decides WHAT TO ASK — deepElements, deepSentences and its keyword regex,
-	// deepWindows, deepAnchor, the marks-walk, this cap — is a retrieval decision, and every one of them
-	// is unmeasured and invisible to the benchmarks that are supposed to govern them. They live here only
+	// R&D. Everything below that decides WHAT TO ASK — the shape the assistant is told to write queries in,
+	// the feature count, the marks-walk, this cap — is a retrieval decision. Since 0.9.144 the query shape
+	// is measured (patent-search I-6b, I-6c, I-6d); the marks-walk and the cap are still unmeasured. They live here only
 	// because the engine work was blocked when Henry needed something to test.
 	//
 	// The seam we are converging on: the engine owns what to ask (decomposition, expansion, windowing,
@@ -2284,76 +2292,39 @@ export default function (pi: ExtensionAPI) {
 	// implementations of one problem, which is the failure this product exists to avoid in its evidence
 	// and has no better excuse for in its retrieval.
 	const DEEP_MAX = 8;
-	const DEEP_WINDOW = 700;          // characters per window: long enough to be self-contained
-
-	// Split into self-contained windows on sentence boundaries. A single long disclosure put as one query
-	// is truncated upstream, and the tail — which is where the distinguishing features usually are — is
-	// never searched at all.
-	function deepWindows(text: string, max: number): string[] {
-		const parts = text.split(/(?<=[.;:!?])\s+/).map((x) => x.trim()).filter(Boolean);
-		const out: string[] = [];
-		let cur = "";
-		for (const part of parts) {
-			if (cur && cur.length + part.length + 1 > DEEP_WINDOW) {
-				out.push(cur);
-				cur = "";
-			}
-			cur = cur ? `${cur} ${part}` : part;
-		}
-		if (cur) out.push(cur);
-		const usable = out.filter((w) => w.length >= 20);
-		if (usable.length <= max) return usable;
-		// Spread the chosen windows ACROSS the text, always including the last one. Taking the first `max`
-		// would search only the opening — which is the upstream truncation this leg exists to defeat, done
-		// again by hand. The distinguishing features are usually near the end.
-		const picked: string[] = [];
-		for (let i = 0; i < max; i += 1) {
-			picked.push(usable[Math.round((i * (usable.length - 1)) / (max - 1))]);
-		}
-		return [...new Set(picked)];
-	}
-
-	// Enumerated features, when the text has them ("1. …", "- …", "characterised in that …"). Searching one
-	// feature on its own is the single cheapest way to reach art the whole-disclosure query never ranks.
-	function deepElements(text: string, max: number): string[] {
-		const out: string[] = [];
-		for (const raw of text.split(/\n+/)) {
-			const line = raw.replace(/^\s*(?:\d+[.)]|[-*•])\s+/, "").trim();
-			if (line !== raw.trim() && line.length >= 20) out.push(line);
-		}
-		return out.slice(0, max);
-	}
-
-	// Features out of PROSE. deepElements only finds what an author numbered, and a disclosure written as
-	// paragraphs has nothing numbered — so on the common case the fan-out was the whole text plus a window
-	// or two, which is barely wider than one search. These are the sentences carrying a distinct technical
-	// assertion, spread across the text rather than taken from the front, each searched on its own.
-	// Deterministic: no model reads this, it is the same sentences every time for the same disclosure.
-	function deepSentences(text: string, max: number): string[] {
-		const parts = text.split(/(?<=[.;!?])\s+/)
-			.map((x) => x.replace(/\s+/g, " ").trim())
-			// Long enough to stand alone as a query, and carrying something a patent search can bite on.
-			.filter((x) => x.length >= 60 && /\b(compris|configur|wherein|adapted|coupled|conne|generat|determin|measur|comput|receiv|transmit|approach|method|device|system|apparatus|module|layer|signal|circuit|sensor|model|key|enclave|index)/i.test(x));
-		if (parts.length <= max) return parts;
-		const picked: string[] = [];
-		for (let i = 0; i < max; i += 1) picked.push(parts[Math.round((i * (parts.length - 1)) / (max - 1))]);
-		return [...new Set(picked)];
-	}
-
-	// The subject of the disclosure, for anchoring short feature queries.
+	// WHAT A QUERY IS, since 0.9.144 (anteriora-lead's design (a), 20 Nov 2026). The assistant writes every
+	// query: an English title and abstract, shaped like the front page of a patent application, whatever
+	// language the disclosure is in. patent-search measured why (I-6b and its translation-only control,
+	// 20 Nov): the served encoder is English-trained, and a German or French query lost about 17 points of
+	// recall@100 that translating alone gave back; the abstract shape adds a little on top. The code no longer
+	// cuts the professional's text into queries — the verbatim whole-disclosure leg, the first-line anchor,
+	// the English-stem sentence regex and the 700-character windows are gone. They were the part of this
+	// planner that sent the disclosure's own words out, and on German and French prose the regex found no
+	// feature at all in most texts (I-6d's port of this code, 20 Nov).
 	//
-	// A press on 24 Sep put "Pool bound commitment & epoch pinning" as a query on its own and the search
-	// returned literal swimming pools. The feature was not wrong — it was a HEADING, and a heading torn out
-	// of its document means whatever its words mean in general English. The fix is not cleverness: it is to
-	// keep the subject attached, so "pool" is read in the sentence that says what this invention is.
-	function deepAnchor(text: string): string {
-		for (const raw of text.split(/\n+/)) {
-			const line = raw.replace(/^[#>\s*-]+/, "").replace(/\s+/g, " ").trim();
-			// The first line that is prose rather than a title: long enough to carry the subject, and not
-			// itself a bare heading.
-			if (line.length >= 40 && /[a-z]/.test(line)) return line.length > 180 ? `${line.slice(0, 179).trimEnd()}…` : line;
-		}
-		return "";
+	// LENGTH. The engine reads about 256 tokens and silently drops the rest, so a query longer than that is
+	// one whose end was never searched. A model treats a word limit as a target, not a cap (I-6b: median
+	// 151 words for "at most 150"), so the limit is enforced here: a query the assistant wrote is REFUSED
+	// over the cap, with nothing sent, so it rewrites it; text this code builds from documents is trimmed.
+	// ⚠ Both numbers are placeholders until patent-search's I-6c sets the target length.
+	const QUERY_WORDS = 150;
+	const QUERY_MAX_CHARS = 1100;
+	const DEEP_FEATURES_MAX = 3;
+	const QUERY_SHAPE = `a title, a full stop, then an abstract of at most ${QUERY_WORDS} words, in English, as on the `
+		+ "front page of a patent application";
+	function queryTooLong(q: string, what: string): string {
+		return q.length > QUERY_MAX_CHARS
+			? `${what} is ${q.length} characters, longer than the ${QUERY_MAX_CHARS} the search engine reads; write it as `
+				+ `${QUERY_SHAPE}. Nothing was sent.`
+			: "";
+	}
+	// Code-built text (a returned document's title and abstract, a feature read against one) is cut at a word
+	// boundary to what the engine reads, so what is approved and recorded is what is searched.
+	function capQuery(q: string): string {
+		if (q.length <= QUERY_MAX_CHARS) return q;
+		const cut = q.slice(0, QUERY_MAX_CHARS);
+		const sp = cut.lastIndexOf(" ");
+		return (sp > QUERY_MAX_CHARS * 0.8 ? cut.slice(0, sp) : cut).trimEnd();
 	}
 
 	// `about` is what DISTINGUISHES this leg, which is not the same as the start of its query: once short
@@ -2455,7 +2426,7 @@ export default function (pi: ExtensionAPI) {
 		return { legs, notes };
 	}
 
-	function deepPlanFocused(text: string, relevant: string[], fresh: string[]): DeepPlan {
+	function deepPlanFocused(text: string, given: string[], relevant: string[], fresh: string[]): DeepPlan {
 		const legs: DeepLeg[] = [];
 		const notes: string[] = [];
 		const seen = new Set<string>();
@@ -2468,8 +2439,9 @@ export default function (pi: ExtensionAPI) {
 		};
 		// Newly marked documents first: they are the reason this press is happening at all.
 		const order = [...fresh, ...relevant.filter((k) => !fresh.includes(k))];
-		const anchor = deepAnchor(text);
-		const features = deepElements(text, 2);
+		// The features the assistant wrote, two at most: each is already an English abstract of one feature,
+		// so it carries its own subject and needs no anchor.
+		const features = given.slice(0, 2);
 		let walked = 0;
 		let crossed = 0;
 		let unknown = 0;
@@ -2480,7 +2452,7 @@ export default function (pi: ExtensionAPI) {
 			// The document read THROUGH the disclosure. Without the subject, "like US-1234567" searches the
 			// whole corpus for that document's own words, which is how a follow-up drifts off the invention.
 			for (const f of features) {
-				if (add(`${anchor ? anchor + " " : ""}${f} ${known}`.trim(), `${key} against one feature`, key, f)) crossed += 1;
+				if (add(capQuery(`${f} ${known}`.trim()), `${key} against one feature`, key, f)) crossed += 1;
 			}
 		}
 		notes.push(walked
@@ -2489,13 +2461,13 @@ export default function (pi: ExtensionAPI) {
 		if (crossed) notes.push(`${crossed} of those read against a feature of the disclosure, so the search stays on your subject`);
 		if (unknown) notes.push(`${unknown} marked document(s) have no text in this matter and were skipped`);
 		// SAY WHAT IS NOT BEING PUT, and why it costs nothing. Silence here reads as a smaller search.
-		notes.push("the disclosure as a whole, its parts and its features were put by the earlier press and "
+		notes.push("the disclosure as a whole and its features were put by the earlier press and "
 			+ "are not repeated — those results are already in this matter's record");
 		if (legs.length >= DEEP_MAX) notes.push(`stopped at the limit of ${DEEP_MAX} queries for one press`);
 		return { legs, notes };
 	}
 
-	function deepPlan(text: string, relevant: string[]): DeepPlan {
+	function deepPlan(text: string, given: string[], relevant: string[]): DeepPlan {
 		const legs: DeepLeg[] = [];
 		const notes: string[] = [];
 		const seen = new Set<string>();
@@ -2506,36 +2478,16 @@ export default function (pi: ExtensionAPI) {
 			legs.push({ text: t.trim(), feature, like, about });
 			return true;
 		};
-		// The whole description first: it is the query a single search would have made, so the deep search
-		// can never return less than the plain one would have.
+		// The invention as a whole first: the assistant's English abstract of the disclosure, the query a single
+		// search would have made, so the deep search can never return less than the plain one would have.
 		add(text, "the disclosure as a whole");
 
-		// Short features carry the subject with them; long ones already say what they are about. Without
-		// this a heading like "Pool bound commitment" is searched as general English.
-		const anchor = deepAnchor(text);
-		const anchored = (f: string) => (anchor && f.length < 120 && !f.includes(anchor) ? `${anchor} ${f}` : f);
-
-		const listed = deepElements(text, 3);
+		// Each feature the assistant wrote as its own short English abstract, searched on its own.
 		let features = 0;
-		for (const el of listed) if (add(anchored(el), "one feature on its own", undefined, el)) features += 1;
-		if (!listed.length) {
-			// Prose, not a numbered list. Sentences carrying a distinct technical assertion are searched on
-			// their own instead — the same leg by another route, because an unnumbered disclosure is the
-			// common case and was getting none of this.
-			for (const st of deepSentences(text, 3)) if (add(anchored(st), "one feature on its own", undefined, st)) features += 1;
-			notes.push(features
-				? `${features} feature(s) taken from the text itself — it has no numbered or bulleted list, so they were read out of its sentences`
-				: "no separable feature could be taken from the text: numbering the distinct features would let each be searched on its own");
-		} else {
-			notes.push(`${features} numbered feature(s) searched on their own`);
-		}
-
-		const windows = deepWindows(text, 3);
-		let split = 0;
-		for (const w of windows) if (add(w, "part of the description")) split += 1;
-		notes.push(split > 1
-			? `the description was long enough to split into ${split} overlapping parts, so its end was searched as well as its start`
-			: "the description is short enough to fit one query, so it was not split");
+		for (const f of given.slice(0, DEEP_FEATURES_MAX)) if (add(f, "one feature on its own", undefined, f)) features += 1;
+		notes.push(features
+			? `${features} feature(s) searched on their own`
+			: "no feature was searched on its own: none was given, so only the disclosure as a whole was put");
 
 		// The professional's own relevant marks, walked outward. Only documents they marked relevant, only
 		// text an earlier search on this matter already returned — nothing new leaves because of this.
@@ -2559,14 +2511,15 @@ export default function (pi: ExtensionAPI) {
 		label: "Deep prior-art search (sealed)",
 		description:
 			"Run a WIDE prior-art survey of a technical description in one step: it puts several sealed queries — the " +
-			"description as a whole, individual features, parts of the text, and documents like the ones the professional " +
-			"marked relevant — and returns the combined references. Use it when the professional asks for a deep, thorough " +
+			"invention as a whole, each feature you give on its own, and documents like the ones the professional " +
+			"marked relevant — and returns the references of each. Every query is written in English whatever the " +
+			"disclosure's language, as a title, a full stop, then a short abstract, as on the front page of a patent application. Use it when the professional asks for a deep, thorough " +
 			"or autonomous search, or to open a matter that has had none. Prefer `prior_art_search` for a single targeted " +
 			"question. Each sub-query is sealed and verified exactly as a single search is, and every one of them is " +
 			"recorded. It surfaces related art; it does not certify completeness or absence.",
 		promptSnippet: "Run a wide sealed prior-art survey in one step (several queries)",
 		promptGuidelines: [
-			"Use deep_prior_art_search when the professional asks to go deep, to survey thoroughly, or to search everything — pass the full technical description, not a summary.",
+			"Use deep_prior_art_search when the professional asks to go deep, to survey thoroughly, or to search everything. Read the disclosure first. Put in `text` a title, a full stop, then an abstract of at most 150 words of the whole invention, in English whatever the disclosure's language. Put in `features` up to three of its distinct technical features, each as its own title and abstract of at most 80 words, in English.",
 			"Do not describe its results as proving novelty or the absence of prior art.",
 			"A press whose ledger ends in a NEXT ROUND block is asking YOU to continue the survey: compose the "
 				+ "queries it describes and call deep_prior_art_search again with `queries` and `because`. Do it "
@@ -2574,7 +2527,11 @@ export default function (pi: ExtensionAPI) {
 				+ "included — and stop when the ledger stops asking or you judge the gaps are not closeable.",
 		],
 		parameters: Type.Object({
-			text: Type.String({ description: "The full technical description to survey — the disclosure itself where you have it, not a précis. Its features and parts become separate sealed queries." }),
+			text: Type.String({ description: "The whole invention as a title, a full stop, then an abstract of at most 150 words, in English whatever the disclosure's language, as on the front page of a patent application. Longer than the search engine reads is refused." }),
+			features: Type.Optional(Type.Array(Type.String(), {
+				description: "Up to three distinct technical features of the invention, each written as its own title, a full "
+					+ "stop, then an abstract of at most 80 words, in English. Each is searched on its own.",
+			})),
 			// ROUND TWO. A tool cannot call a model: the extension API has no sampling call, only injection
 			// (`sendMessage`), so nothing inside one press can ask a model what to search next. But the
 			// assistant that called this tool IS a model, and it already holds every hit this press
@@ -2583,7 +2540,8 @@ export default function (pi: ExtensionAPI) {
 			// on 24 Sep: "an autonomous agent that the user cannot affect but we should see it execute".
 			queries: Type.Optional(Type.Array(Type.String(), {
 				description: "A follow-up generation you composed from what the previous press returned: put these "
-					+ "queries verbatim instead of planning from the description. Only after a press whose ledger "
+					+ "queries verbatim instead of planning from the description. Write each in English as a title, a full "
+					+ "stop, then an abstract of at most 150 words. Only after a press whose ledger "
 					+ "asked for one, and only queries that target a gap it named.",
 			})),
 			because: Type.Optional(Type.String({
@@ -2611,6 +2569,20 @@ export default function (pi: ExtensionAPI) {
 			if (text.length < 20) {
 				throw new Error("deep_prior_art_search needs a self-contained description of 20 characters or more; nothing was sent");
 			}
+			const given = (params.features ?? []).map((f) => String(f ?? "").trim()).filter((f) => f.length >= 20);
+			if (given.length > DEEP_FEATURES_MAX) {
+				throw new Error(`give at most ${DEEP_FEATURES_MAX} features, each as its own short English abstract; nothing was sent`);
+			}
+			// Every query the assistant wrote is checked BEFORE anything is verified or sent: a press that sent
+			// its first queries and then refused the fourth would be half a survey nobody asked for.
+			for (const [q, what] of [[text, "The description in `text`"],
+			                         ...given.map((f, i) => [f, `Feature ${i + 1}`]),
+			                         ...(params.queries ?? []).map((q, i) => [String(q ?? "").trim(), `Query ${i + 1} in \`queries\``])] as [string, string][]) {
+				const long = queryTooLong(q, what);
+				if (long) throw new Error(long);
+			}
+			// What the press is planned from: the abstract AND its features, so a changed feature is a new press.
+			const planText = [text, ...given].join("\n");
 			// The professional's marks, read from the host verifier — their judgements, not the model's.
 			let relevant: string[] = [];
 			try {
@@ -2621,7 +2593,7 @@ export default function (pi: ExtensionAPI) {
 			// An identical repeat is not refused to be difficult: it would send the SAME queries and return
 			// the SAME documents. Saying so is the honest answer, and it is the only place the disclosure
 			// text is known — the suggestion list, which runs elsewhere, can see the marks but not the text.
-			const inputsKey = deepInputsKey(text, relevant);
+			const inputsKey = deepInputsKey(planText, relevant);
 			const last = disclosure.fanouts[disclosure.fanouts.length - 1] as
 				(Record<string, unknown> & { inputs_key?: string; marks_key?: string; text_key?: string;
 				                             generation?: number }) | undefined;
@@ -2648,12 +2620,12 @@ export default function (pi: ExtensionAPI) {
 			// A FOLLOW-UP press: same description, different marks. The earlier press already put the
 			// disclosure, its parts and its features, so this one leads with what is new — the marked
 			// documents — and reads them through the disclosure's own subject. Henry, 25 Sep.
-			const followUp = Boolean(last) && last.text_key === deepTextKey(text)
+			const followUp = Boolean(last) && last.text_key === deepTextKey(planText)
 				&& last.marks_key !== deepMarksKey(relevant) && relevant.length > 0;
 			const before = deepMarksOf(last);
 			const fresh = relevant.filter((k) => !before.includes(k));
 			const plan = composed.length ? deepPlanComposed(composed, String(params.because ?? "").trim())
-				: followUp ? deepPlanFocused(text, relevant, fresh) : deepPlan(text, relevant);
+				: followUp ? deepPlanFocused(text, given, relevant, fresh) : deepPlan(text, given, relevant);
 			const legs = plan.legs;
 			const started = new Date().toISOString();
 			// `docs` travels too: a leg is an ordinary sealed search and the professional is entitled to its
@@ -2731,8 +2703,9 @@ export default function (pi: ExtensionAPI) {
 					+ `above. Compose up to ${Math.min(DEEP_MAX, gaps.length + 2)} NEW sealed queries that go at `
 					+ `those gaps specifically — reword what found nothing, and go outward from the documents that `
 					+ `did come back rather than repeating them — then call deep_prior_art_search again with `
-					+ `queries=[...] and because="<one sentence: which gap each query is aimed at>". Put the `
-					+ `description in text as before. Do NOT ask permission: the professional approved sealed `
+					+ `queries=[...] and because="<one sentence: which gap each query is aimed at>", each query in `
+					+ `English as a title, a full stop, then an abstract of at most 150 words. Put the same `
+					+ `abstract in text as before. Do NOT ask permission: the professional approved sealed `
 					+ `searches on this matter, including ones you compose. ${roundsLeft} round(s) remain. If the `
 					+ `gaps are not closeable by rewording — a feature genuinely absent from the corpus — say so `
 					+ `instead of putting queries to have put them.`
@@ -2741,7 +2714,7 @@ export default function (pi: ExtensionAPI) {
 			disclosure.fanouts.push({
 				// Not a hash: the record is the professional's, and a value they cannot interpret is worse
 				// than a long one they can. It is also what makes the repeat check auditable after the fact.
-				inputs_key: inputsKey, marks_key: deepMarksKey(relevant), text_key: deepTextKey(text),
+				inputs_key: inputsKey, marks_key: deepMarksKey(relevant), text_key: deepTextKey(planText),
 				// WHICH ROUND, and why these queries. A composed generation is not re-derivable from the
 				// disclosure — the record has to carry the reason or nobody can account for it later.
 				generation, because: composed.length ? String(params.because ?? "").trim() : "",
@@ -2834,31 +2807,17 @@ export default function (pi: ExtensionAPI) {
 				// gains the challenger it survived, which is the part that makes it worth anything, and
 				// the reach figure stops being an interim reading and becomes a closed-experiment fact.
 				// The negative stays observation-shaped; the positive is what the trace exists for.
+				// 0.9.144: the 25 Sep reach figure graded legs the code cut from the
+				// description: features, sentences and windows. Those legs are gone; the assistant now writes the
+				// features as English abstracts, which patent-search's I-6d measures. Until it reports, the
+				// sentence vouches for nothing it did not measure: no reach figure, and the old benchmark is
+				// named as being about the earlier queries.
 				legs.some((l) => l.feature === "the disclosure as a whole")
-					? "Read the whole-disclosure query first: on a benchmark measured 2026-09-25, no tested "
-						+ "combination of these queries beat it — including a learned fusion given the "
-						+ "engine's own relevance scores — and the merged list landed below it. "
-						+ "So it is the ranked list. The others are "
-						+ "REACH, not ranking: together they surface documents the first query never reaches, "
-						// WHICH LEGS THE FIGURE COVERS. The measured fan-out was composed from the disclosure —
-						// the whole of it, its features, its parts. A leg that walks outward from a document the
-						// professional marked is a DIFFERENT mechanism: sealed-research confirmed (1 Oct) that
-						// nothing registered ever composed a query from a returned document's text, and their
-						// marked-document arm was a server-side graph teleport with no text at all. So the
-						// figure does not grade those legs, and a sentence that said "the others" while a
-						// marked-document leg was in the press was vouching for a leg the measurement never saw.
-						+ (legs.some((l) => l.like)
-							? "about 14 points more of the known-relevant families at depth 200 for the legs "
-								+ "composed from your description (52.8% against 38.4%). The leg(s) walking outward "
-								+ "from documents you marked are a different mechanism and that measurement does "
-								+ "not cover them; their reach here is untested. "
-							: "about 14 points more of the known-relevant families at depth 200 (52.8% against "
-								+ "38.4%). ")
-						+ "They are listed separately because merging them did not improve on the "
-						+ "first query and hides which query reached what — reading the legs one by one is "
-						+ "today the only way that extra reach becomes anything. "
-						+ "That date is part of the claim: it is a measurement, it can be superseded, "
-						+ "and a record made long after it should be read with that in mind."
+					? "Read the whole-disclosure query first: it is the ranked list. The others are REACH, not "
+						+ "ranking: each can surface documents the first query does not reach. They are listed "
+						+ "separately, not merged: on a benchmark measured 2026-09-25 with an earlier way of building "
+						+ "these queries, merging did not improve on the first query, and a merged list hides which "
+						+ "query reached what. How much the queries built this way add has not been measured yet."
 					: "These queries are listed separately, not merged into one ranking: in testing, merging "
 						+ "did not improve on the best single query, and it hides which query reached what. "
 						+ "Read each on its own terms.",

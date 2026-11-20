@@ -69,7 +69,10 @@ def test_the_report_names_the_pinned_index_and_each_registers_data_date(tmp_path
     from inferroute_cli import tm_install
     monkeypatch.setattr(tm_install, "installed", lambda path: True)
     text = R.render(R.by_name(_logged(tmp_path), []), "m", "v")
-    assert f"Index: sha256 {tm_install.INDEX['sha256']}, built " in text and f"- {tm_install.INDEX['data']}." in text
+    # the pinned data line, less any optional register no search asked for (Australia here)
+    shown = R._searched_data(tm_install.INDEX["data"], [])
+    assert f"Index: sha256 {tm_install.INDEX['sha256']}, built " in text and f"- {shown}." in text
+    assert "Australian marks" in tm_install.INDEX["data"] and "Australian marks" not in shown
 
 
 def test_searches_logged_before_the_index_was_recorded_say_so(tmp_path):
@@ -103,3 +106,41 @@ def test_exporting_writes_the_report_into_the_matter_folder(tmp_path, monkeypatc
     assert c.get("/api/name-check?id=Acme/brand").json()["tm_report"]["file"] == str(path)
     c.post("/api/matters", json={"client": "Acme", "matter": "gadget", "disclosure": "x"})
     assert c.post("/api/tm-report", json={"id": "Acme/gadget"}).status_code == 409             # a patent matter
+
+
+def test_a_grouped_mark_shows_its_own_classes_searched_and_each_copy_its_own(tmp_path):
+    """Counsel sample, 20 Nov: ANTERIOR US 98494819 (class 42) printed "In the classes searched: 9, 42" because the
+    group's merged overlap (kept for the ordering) was printed as the filing's own. Each line now states its own."""
+    head = {"text": "ANTERIOR", "register": "US", "number": "98494819", "status": "registered", "classes": ["42"],
+            "filed": "2024-04-11", "reasons": ["spelled closely"], "overlapping_classes": ["9", "42"],
+            "also": [{"text": "ANTERIOR", "register": "EU", "number": "13387808", "status": "registered",
+                      "classes": ["10", "40", "41", "5", "9"], "filed": "2014-10-21", "overlapping_classes": ["9"]},
+                     {"text": "ANTERIOR", "register": "US", "number": "99036445", "status": "registered",
+                      "classes": ["35", "44"], "filed": "2025-02-11", "overlapping_classes": []}]}
+    text = R.render(R.by_name([_s("Anteriora", ["9", "42"], hits=[head])], ["Anteriora"]), "M", "0.9.144")
+    assert "    - In the classes searched: 42\n" in text
+    assert "In the classes searched: 9, 42" not in text
+    assert "EU 13387808, registered, classes 10, 40, 41, 5, 9, filing date 2014-10-21; in the classes searched: 9" in text
+    assert "US 99036445, registered, classes 35, 44, filing date 2025-02-11\n" in text      # no overlap: nothing said
+    # mutant guard: the merged list is still what the ordering used, untouched by the report
+    assert head["overlapping_classes"] == ["9", "42"]
+
+
+def test_classes_searched_sort_as_numbers_and_all_classes_says_nothing():
+    h = {"text": "X", "register": "US", "number": "1", "status": "registered", "classes": ["42", "9", "35"],
+         "reasons": ["same spelling"], "overlapping_classes": ["9", "35", "42"]}
+    assert R._mark(1, h, ["42", "35", "9"])[2] == "    - In the classes searched: 9, 35, 42"
+    assert not any("classes searched" in line for line in R._mark(1, dict(h, overlapping_classes=[]), []))
+
+
+def test_the_data_line_names_an_optional_register_only_when_a_search_asked_for_it():
+    data = ("US marks to 2026-09-30, French marks to 2026-10-16, EU marks to 2026-11-01, international "
+            "registrations to 2026-10-22, Australian marks to 2026-11-08")
+    plain = R._searched_data(data, [{"also": []}, {}])
+    assert plain == ("US marks to 2026-09-30, French marks to 2026-10-16, EU marks to 2026-11-01, international "
+                     "registrations to 2026-10-22")
+    assert R._searched_data(data, [{}, {"also": ["AU"]}]) == data
+    ident = {"sha256": "ab" * 32, "built": "2026-11-12T11:19:37Z", "data": data}
+    text = R.render(R.by_name([dict(_s("Kwik"), index=ident)], ["Kwik"]), "M", "0.9.144")
+    assert "Australian" not in text.split("## Not searched")[0]
+    assert "- " + plain + "." in text

@@ -80,15 +80,40 @@ def _unique(items) -> List[str]:
     return out
 
 
-def _mark(n: int, h: Dict[str, Any]) -> List[str]:
+# The pinned index's data line names every register the file holds, the optional ones included. A report whose
+# searches never asked for an optional register must not list its data date beside the registers searched: the
+# counsel sample (20 Nov) printed "Australian marks to 2026-11-08" under Data with Australia searched nowhere.
+_OPTIONAL_DATA = {"AU": "Australian marks", "IT": "Italian marks"}
+
+
+def _searched_data(data: str, searches: Sequence[Dict[str, Any]]) -> str:
+    asked = {code for s in searches for code in (s.get("also") or [])}
+    parts = [p for p in str(data).split(", ")
+             if not any(p.startswith(label) and code not in asked for code, label in _OPTIONAL_DATA.items())]
+    return ", ".join(parts)
+
+
+def _own_overlap(mark: Dict[str, Any], searched: Sequence[str]) -> List[str]:
+    """The searched classes THIS filing is in. tm_search.group_same_name merges the overlap of every copy into the
+    entry (so the ordering never hides a copy in the founder's classes); a line that prints a filing's own classes
+    must print that filing's own overlap, or "classes 42 … In the classes searched: 9, 42" reads as a contradiction
+    (ANTERIOR US 98494819 in the counsel sample, 20 Nov)."""
+    own = set(str(c) for c in mark.get("classes") or [])
+    return sorted((c for c in {str(x) for x in searched} if c in own), key=lambda c: (len(c), c))
+
+
+def _mark(n: int, h: Dict[str, Any], searched: Sequence[str] = ()) -> List[str]:
     out = [f"{n}. **{h.get('text', '')}**: {h.get('register', '')} {h.get('number', '')}, {h.get('status', '')}, "
            f"classes {_classes(h.get('classes') or [])}{tm_search.filing_date(h)}",
            f"    - Why retained: {'; '.join(h.get('reasons') or []) or 'not recorded'}"]
-    if h.get("overlapping_classes"):
-        out.append(f"    - In the classes searched: {', '.join(h['overlapping_classes'])}")
+    own = _own_overlap(h, searched) if searched else list(h.get("overlapping_classes") or [])
+    if own:
+        out.append(f"    - In the classes searched: {', '.join(own)}")
     for a in h.get("also") or []:
+        a_own = _own_overlap(a, searched) if searched else []
         out.append(f"    - Also filed as: {a.get('text', '')}, {a.get('register', '')} {a.get('number', '')}, "
-                   f"{a.get('status', '')}, classes {_classes(a.get('classes') or [])}{tm_search.filing_date(a)}")
+                   f"{a.get('status', '')}, classes {_classes(a.get('classes') or [])}{tm_search.filing_date(a)}"
+                   + (f"; in the classes searched: {', '.join(a_own)}" if a_own else ""))
     return out
 
 
@@ -109,7 +134,7 @@ def _search(s: Dict[str, Any]) -> List[str]:
         out.append(f"{count}, closest first" + (f"; the {len(hits)} closest are listed." if more else ", all listed."))
         out.append("")
         for n, h in enumerate(hits, 1):
-            out += _mark(n, h)
+            out += _mark(n, h, s.get("classes") or [])
         if more:
             out += ["", f"{more} further {'name' if more == 1 else 'names'}, less close, {'is' if more == 1 else 'are'} "
                         f"not listed."]
@@ -142,7 +167,7 @@ def render(cards: Sequence[Dict[str, Any]], matter: str, app_version: str) -> st
             idents.append(ident)
     for ident in idents:
         d = dict(ident)
-        out.append(f"- {d['data']}." if d.get("data") else
+        out.append(f"- {_searched_data(d['data'], searches)}." if d.get("data") else
                    "- Data as of " + ", ".join(_unique(str(s.get("data_date") or "") for s in searches
                                                       if tuple(sorted((s.get("index") or {}).items())) == ident) or ["not recorded"])
                    + " (the date of each register was not recorded with these searches).")

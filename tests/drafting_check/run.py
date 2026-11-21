@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import re
 import math
 import os
 import shutil
@@ -174,13 +175,69 @@ class Budget:
         self.out = float(price.get("output") or 0)
         self.in_bytes = 0
         self.out_bytes = 0
+        # The lane's own usage figures (the `usage` object the sealed endpoint returns per request), summed.
+        # This is what the run reports as spend; the byte count is kept beside it as the over-estimate.
+        self.usage_in = 0
+        self.usage_out = 0
+        self.requests_without_usage = 0
+        # When the lane reports no usage: output tokens estimated from the generated TEXT in the SSE deltas
+        # (content, reasoning, tool-call arguments) at 3 characters per token, which over-counts; input from
+        # the request bytes at 4 per token, which over-counts too (JSON escaping).
+        self.out_text_chars = 0
+
+    @property
+    def spent_bytes(self) -> float:
+        return (self.in_bytes / 4 * self.inp + self.out_bytes / 4 * self.out) / 1e6
+
+    @property
+    def spent_usage(self) -> float:
+        return (self.usage_in * self.inp + self.usage_out * self.out) / 1e6
+
+    @property
+    def spent_text(self) -> float:
+        return (self.in_bytes / 4 * self.inp + self.out_text_chars / 3 * self.out) / 1e6
 
     @property
     def spent(self) -> float:
-        return (self.in_bytes / 4 * self.inp + self.out_bytes / 4 * self.out) / 1e6
+        # Reported usage when every request reported it; otherwise the text-based estimate.
+        return self.spent_text if self.requests_without_usage else self.spent_usage
 
     def left(self) -> bool:
         return self.spent < self.cap
+
+
+def _generated_chars(raw: bytes) -> int:
+    """Characters the model generated in an SSE (or plain JSON) chat-completions body."""
+    n = 0
+    for line in raw.splitlines():
+        line = line.strip()
+        if line.startswith(b"data:"):
+            line = line[5:].strip()
+        if not line.startswith(b"{"):
+            continue
+        try:
+            doc = json.loads(line)
+        except ValueError:
+            continue
+        for ch in doc.get("choices") or []:
+            part = ch.get("delta") or ch.get("message") or {}
+            for k in ("content", "reasoning_content", "reasoning"):
+                n += len(str(part.get(k) or ""))
+            for tc in part.get("tool_calls") or []:
+                n += len(str((tc.get("function") or {}).get("arguments") or "")) + len(str((tc.get("function") or {}).get("name") or ""))
+    return n
+
+
+def _last_usage(raw: bytes):
+    """(prompt_tokens, completion_tokens) of the LAST `usage` object in a JSON or SSE body, or None."""
+    found = None
+    for m in re.finditer(rb'"usage"\s*:\s*(\{[^{}]*\})', raw):
+        try:
+            u = json.loads(m.group(1))
+            found = (int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0))
+        except (ValueError, TypeError):
+            continue
+    return found
 
 
 def metered(app, budget: Budget, per_run: dict):
@@ -203,11 +260,24 @@ def metered(app, budget: Budget, per_run: dict):
                 budget.in_bytes += len(m.get("body") or b"")
             return m
 
+        body = bytearray()
+
         async def snd(m):
             if m["type"] == "http.response.body":
-                budget.out_bytes += len(m.get("body") or b"")
+                b = m.get("body") or b""
+                budget.out_bytes += len(b)
+                body.extend(b)
             await send(m)
-        return await app(scope, rec, snd)
+        try:
+            return await app(scope, rec, snd)
+        finally:
+            budget.out_text_chars += _generated_chars(bytes(body))
+            u = _last_usage(bytes(body))
+            if u is None:
+                budget.requests_without_usage += 1
+            else:
+                budget.usage_in += u[0]
+                budget.usage_out += u[1]
     return wrapped
 
 
@@ -321,7 +391,13 @@ async def main_async(a) -> int:
             from rich.console import Console
             from inferroute_local.confidential.server import SEALED_KEEPALIVE_S, create_app
             alias = confidential._resolve_model(confidential.PROBANT_MODEL)
-            budget = Budget(a.budget_usd, confidential._lane_price(alias, economy=False))
+            # The lane may serve a fallback model (kimi-k3 -> glm-5.2 on 21 Nov); price at the dearer of every
+            # catalog model on the confidential lane so the gate never under-counts.
+            from inferroute_cli import models as models_mod
+            rows_p = [dict(m.get("standard") or {}) for m in models_mod._rows() if m.get("standard")]
+            price = {"input": max([float(r.get("input") or 0) for r in rows_p] + [float(confidential._lane_price(alias, economy=False).get("input") or 0)]),
+                     "output": max([float(r.get("output") or 0) for r in rows_p] + [float(confidential._lane_price(alias, economy=False).get("output") or 0)])}
+            budget = Budget(a.budget_usd - a.already_spent_usd, price)
             if budget.inp <= 0 or budget.out <= 0:
                 raise SystemExit("no catalog price for the model: refusing to run without a spend estimate")
             console = Console(stderr=True)
@@ -366,7 +442,13 @@ async def main_async(a) -> int:
                     server.should_exit = True
                     await task
                     session.close()
-                    rows.append({**row_of(name, lang, res), "spent_estimate_usd": round(budget.spent, 4)})
+                    rows.append({**row_of(name, lang, res), "model": getattr(receipt, "model_short", ""),
+                                 "spent_usage_usd_cum": round(budget.spent_usage, 4),
+                                 "spent_bytes_usd_cum": round(budget.spent_bytes, 4),
+                                 "spent_text_usd_cum": round(budget.spent_text, 4),
+                                 "in_bytes_cum": budget.in_bytes, "out_text_chars_cum": budget.out_text_chars,
+                                 "usage_tokens_cum": [budget.usage_in, budget.usage_out],
+                                 "requests_without_usage_cum": budget.requests_without_usage})
                     if a.fail_fast_on_lane_error and res["rc"] not in (0,) and not res["calls"]:
                         break
     finally:
@@ -391,6 +473,8 @@ def main() -> int:
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--fake-head-chars", nargs="*", type=int)
     ap.add_argument("--budget-usd", type=float)
+    ap.add_argument("--already-spent-usd", type=float, default=0.0,
+                    help="spend of earlier runs in the same check, counted against --budget-usd")
     ap.add_argument("--i-have-approval", action="store_true")
     ap.add_argument("--fail-fast-on-lane-error", action="store_true", default=True)
     ap.add_argument("--keep", action="store_true")

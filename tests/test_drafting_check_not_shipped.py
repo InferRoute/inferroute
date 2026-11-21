@@ -58,3 +58,19 @@ def test_a_built_wheel_holds_no_drafting_check_file_or_string(tmp_path):
         for n in names:
             data = z.read(n)
             assert b"drafting-check" not in data and patch_extension.MARKER.encode() not in data, n
+
+
+def test_the_harness_reads_only_the_synthetic_corpus():
+    """privacy, 21 Nov: the drafting check sends disclosures to a model lane, so it must never be pointed at a
+    real matter folder. It has no path option, and anything that resolves outside the corpus is refused."""
+    import inspect
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "drafting_check"))
+    import run
+    assert list(inspect.signature(run.corpus_items).parameters) == ["only"]
+    src = (Path(__file__).resolve().parent / "drafting_check" / "run.py").read_text()
+    assert "never a real matter" in src and "is_symlink()" in src
+    items = list(run.corpus_items())
+    assert len(items) == 20 and {lang for _, lang, _ in items} == {"en", "de", "fr"}
+    gen = (run.CORPUS / "GENERATOR.md").read_text().lower()
+    assert "synthetic" in gen

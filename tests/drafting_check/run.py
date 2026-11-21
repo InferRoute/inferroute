@@ -323,9 +323,15 @@ def launch_env(base_url: str, key: str, alias, search_url: str, ext: Path, cfg_h
 
 
 def corpus_items(only: list[str] | None = None):
+    """ONLY the committed synthetic corpus, never a matter folder (privacy, 21 Nov): there is no path
+    argument, and a disclosure that resolves outside CORPUS (a symlink to a real matter) is refused."""
+    root = CORPUS.resolve()
     for d in sorted(p for p in CORPUS.iterdir() if p.is_dir()):
         if only and d.name not in only:
             continue
+        f = (d / "disclosure.md").resolve()
+        if d.is_symlink() or (d / "disclosure.md").is_symlink() or root not in f.parents:
+            raise SystemExit(f"{d.name}: not a file of the synthetic corpus; refusing (never a real matter)")
         meta = json.loads((d / "meta.json").read_text())
         yield d.name, meta["lang"], (d / "disclosure.md").read_text()
 

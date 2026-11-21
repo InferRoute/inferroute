@@ -294,6 +294,18 @@ exact command lines, only that the extracted files are their inputs.
 """
 
 
+def patent_data_credit() -> str:
+    """The patent-data credit, read from its ONE definition (PATENT_DATA_CREDIT in probant_web/common.js), so
+    the page and the exported report cannot say different things. Henry-approved (TG 5396), verbatim as on
+    anteriora.inferroute.ai/legal. tests/test_patent_data_credit.py pins both."""
+    import re
+    src = (Path(__file__).resolve().parent / "probant_web" / "common.js").read_text(encoding="utf-8")
+    m = re.search(r'const PATENT_DATA_CREDIT = ("(?:[^"\\]|\\.)*");', src)
+    if not m:
+        raise RuntimeError("PATENT_DATA_CREDIT is missing from probant_web/common.js")
+    return json.loads(m.group(1))
+
+
 def _e(s: Any) -> str:
     import html
     return html.escape(str(s if s is not None else ""))
@@ -935,6 +947,8 @@ def build_bundle(client: str, matter: str) -> Dict[str, Any]:
     reach = [f"{s['session_id']}: {'no agent ran; the page assembled these records in the browser' if _is_hosted(s['record']) else _reach_note(str((s['record'] or {}).get('confinement') or ''))}" for s in sessions]
     if reach:
         A("<p class=note>Per session: " + "; ".join(_e(x) for x in reach) + ".</p>")
+    # The data credit, where the titles and excerpts above are used (EPO licence 10.2, CC BY 4.0; lead 21 Nov).
+    A(f"<p class=note id=patent-data-credit>{_e(patent_data_credit())}</p>")
     A(f"<p class=note>Generated {_e(dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))} on the machine that made this record.</p>")
     A("</body></html>")
     return {"html": "".join(out), "searches": searches, "evidence": evidence, "matter_cutoff": matter_cutoff,

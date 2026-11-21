@@ -1,6 +1,6 @@
 """The patent-data credit, pinned verbatim (anteriora-lead, 21 Nov).
 
-Henry approved this text (Telegram 5396) and it is live on inferroute.ai/legal (deployed 20 Nov). The EPO
+Henry approved this text (Telegram 5396) and it is live on anteriora.inferroute.ai/legal (deployed 20 Nov). The EPO
 licence (10.2) wants the attribution in the product, and CC BY 4.0 wants it where the material is used, so
 the app shows it under every list of documents found and in the footer of the Matters and Help pages.
 """
@@ -37,3 +37,16 @@ def test_the_credit_is_shown_under_the_documents_found_and_in_the_legal_footer()
     footer = footer[:footer.index("\n  }\n")]
     assert "PATENT_DATA_CREDIT" in footer
     assert "PATENT_DATA_CREDIT } = window.ProbantUI" in home
+
+
+def test_the_exported_report_carries_the_same_credit_from_the_same_definition():
+    """The exported report goes to third parties with titles and excerpts, which is where CC BY applies. It
+    reads the credit from common.js, so there is one definition, and it is placed in the matter export."""
+    import inspect
+    from inferroute_cli import probant_export as X
+    assert X.patent_data_credit() == CREDIT
+    src = inspect.getsource(X)
+    assert 'A(f"<p class=note id=patent-data-credit>{_e(patent_data_credit())}</p>")' in src
+    body = src[src.index("def build_bundle("):src.index("def build_name_bundle(")]
+    assert "patent_data_credit()" in body, "the credit is not in the matter export"
+    assert "IFI CLAIMS" not in src, "probant_export carries its own copy of the credit"

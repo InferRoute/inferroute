@@ -12,7 +12,7 @@ _COMMON = Path(__file__).resolve().parent / "probant_web" / "common.js"
 
 def _constant(name: str) -> str:
     src = _COMMON.read_text(encoding="utf-8")
-    m = re.search(r"const " + re.escape(name) + r' = ("(?:[^"\\\\]|\\\\.)*");', src)
+    m = re.search(r"const " + re.escape(name) + r' = ("(?:[^"\\]|\\.)*");', src)
     if not m:
         raise RuntimeError(f"{name} is missing from probant_web/common.js")
     return json.loads(m.group(1))

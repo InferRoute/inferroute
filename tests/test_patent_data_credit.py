@@ -68,3 +68,12 @@ def test_the_trademark_credit_is_the_legal_line_verbatim_and_defined_once():
     footer = footer[:footer.index("\n  }\n")]
     assert "TRADEMARK_DATA_CREDIT" in footer and "PATENT_DATA_CREDIT" in footer
 
+
+
+def test_the_reader_decodes_escaped_characters(tmp_path, monkeypatch):
+    """privacy, 21 Nov: the reader must take a JS string with escapes (\\" and \\u…), not only plain text."""
+    from inferroute_cli import data_credits
+    f = tmp_path / "common.js"
+    f.write_text('  const PATENT_DATA_CREDIT = "a \\"quoted\\" \\u00a9 b";\n', encoding="utf-8")
+    monkeypatch.setattr(data_credits, "_COMMON", f)
+    assert data_credits.patent_data_credit() == 'a "quoted" © b'

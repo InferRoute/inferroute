@@ -4,6 +4,7 @@ Henry approved this text (Telegram 5396) and it is live on anteriora.inferroute.
 licence (10.2) wants the attribution in the product, and CC BY 4.0 wants it where the material is used, so
 the app shows it under every list of documents found and in the footer of the Matters and Help pages.
 """
+import re
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parents[1] / "inferroute_cli" / "probant_web"
@@ -17,7 +18,7 @@ CREDIT = ("Patent data in the app: USPTO open data; “Google Patents Public Dat
 def test_the_credit_is_the_approved_text_verbatim_and_defined_once():
     common = (WEB / "common.js").read_text(encoding="utf-8")
     assert f'const PATENT_DATA_CREDIT = "{CREDIT}";' in common
-    assert "PATENT_DATA_CREDIT }" in common, "common.js does not export the credit"
+    assert re.search(r"return \{[^}]*\bPATENT_DATA_CREDIT\b[^}]*\};", common), "common.js does not export the credit"
     for name in ("app.js", "home.js", "index.html", "home.html"):
         assert "IFI CLAIMS" not in (WEB / name).read_text(encoding="utf-8"), f"{name} carries its own copy"
 
@@ -32,11 +33,11 @@ def test_the_credit_is_shown_under_the_documents_found_and_in_the_legal_footer()
     render = app[app.index("function renderResultsPanel()"):]
     render = render[:render.index("\n  }\n")]
     assert '$("results-credit").textContent = PATENT_DATA_CREDIT;' in render
-    assert "PATENT_DATA_CREDIT } = window.ProbantUI" in app
+    assert re.search(r"const \{[^}]*\bPATENT_DATA_CREDIT\b[^}]*\} = window.ProbantUI", app)
     footer = home[home.index("function legalFooter()"):]
     footer = footer[:footer.index("\n  }\n")]
     assert "PATENT_DATA_CREDIT" in footer
-    assert "PATENT_DATA_CREDIT } = window.ProbantUI" in home
+    assert re.search(r"const \{[^}]*\bPATENT_DATA_CREDIT\b[^}]*\} = window.ProbantUI", home)
 
 
 def test_the_exported_report_carries_the_same_credit_from_the_same_definition():
@@ -50,3 +51,20 @@ def test_the_exported_report_carries_the_same_credit_from_the_same_definition():
     body = src[src.index("def build_bundle("):src.index("def build_name_bundle(")]
     assert "patent_data_credit()" in body, "the credit is not in the matter export"
     assert "IFI CLAIMS" not in src, "probant_export carries its own copy of the credit"
+
+
+TM_CREDIT = "Trademark data in the app: USPTO and INPI open data."
+
+
+def test_the_trademark_credit_is_the_legal_line_verbatim_and_defined_once():
+    common = (WEB / "common.js").read_text(encoding="utf-8")
+    assert f'const TRADEMARK_DATA_CREDIT = "{TM_CREDIT}";' in common
+    assert re.search(r"return \{[^}]*\bTRADEMARK_DATA_CREDIT\b[^}]*\};", common)
+    from inferroute_cli import data_credits
+    assert data_credits.trademark_data_credit() == TM_CREDIT
+    assert data_credits.patent_data_credit() == CREDIT
+    home = (WEB / "home.js").read_text(encoding="utf-8")
+    footer = home[home.index("function legalFooter()"):]
+    footer = footer[:footer.index("\n  }\n")]
+    assert "TRADEMARK_DATA_CREDIT" in footer and "PATENT_DATA_CREDIT" in footer
+

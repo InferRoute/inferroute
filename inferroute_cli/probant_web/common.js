@@ -262,5 +262,11 @@ window.ProbantUI = (() => {
   // /legal, and only on Henry's word: tests/test_patent_data_credit.py pins it.
   const PATENT_DATA_CREDIT = "Patent data in the app: USPTO open data; “Google Patents Public Data” by IFI CLAIMS Patent Services and Google, used under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), which we index, excerpt and rank; and EPO worldwide bibliographic data (DOCDB). This product contains data sourced from EPO databases, © European Patent Organisation.";
 
-  return { el, clear, inline, markdown, renderCheck, unitsSummary, unitStateText, unitsExplained, unitCount, inUseText, fillUnitsChip, PATENT_DATA_CREDIT };
+  // The trademark-data credit, verbatim as live on anteriora.inferroute.ai/legal (lead, 21 Nov). The default
+  // register data is USPTO plus INPI's open-data copy (which also carries the EU and international marks);
+  // opt-in registers (AU, IT) add their own licence line wherever they were searched. Shown in the name-check
+  // report's data credits and the Matters/Help footer. Pinned by tests/test_patent_data_credit.py.
+  const TRADEMARK_DATA_CREDIT = "Trademark data in the app: USPTO and INPI open data.";
+
+  return { el, clear, inline, markdown, renderCheck, unitsSummary, unitStateText, unitsExplained, unitCount, inUseText, fillUnitsChip, PATENT_DATA_CREDIT, TRADEMARK_DATA_CREDIT };
 })();

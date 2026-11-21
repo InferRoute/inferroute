@@ -295,15 +295,9 @@ exact command lines, only that the extracted files are their inputs.
 
 
 def patent_data_credit() -> str:
-    """The patent-data credit, read from its ONE definition (PATENT_DATA_CREDIT in probant_web/common.js), so
-    the page and the exported report cannot say different things. Henry-approved (TG 5396), verbatim as on
-    anteriora.inferroute.ai/legal. tests/test_patent_data_credit.py pins both."""
-    import re
-    src = (Path(__file__).resolve().parent / "probant_web" / "common.js").read_text(encoding="utf-8")
-    m = re.search(r'const PATENT_DATA_CREDIT = ("(?:[^"\\]|\\.)*");', src)
-    if not m:
-        raise RuntimeError("PATENT_DATA_CREDIT is missing from probant_web/common.js")
-    return json.loads(m.group(1))
+    """The patent-data credit from its one definition (see data_credits)."""
+    from . import data_credits
+    return data_credits.patent_data_credit()
 
 
 def _e(s: Any) -> str:

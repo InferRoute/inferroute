@@ -6,7 +6,7 @@
 "use strict";
 
 (() => {
-  const { el, clear, markdown, renderCheck, unitsSummary, unitStateText, unitsExplained, inUseText, fillUnitsChip, PATENT_DATA_CREDIT } = window.ProbantUI;
+  const { el, clear, markdown, renderCheck, unitsSummary, unitStateText, unitsExplained, inUseText, fillUnitsChip, PATENT_DATA_CREDIT, TRADEMARK_DATA_CREDIT } = window.ProbantUI;
   const $ = (id) => document.getElementById(id);
   const KEY_STORE = "probant-home-key";
 
@@ -792,7 +792,8 @@
         button("Privacy", "link", () => openLocal("https://inferroute.ai/privacy")), " · ",
         el("span", "selectable", "Support: support@inferroute.ai"), " · ",
         el("span", "", "Not legal advice"),
-        el("p", "sub patent-credit selectable", PATENT_DATA_CREDIT));
+        el("p", "sub patent-credit selectable", PATENT_DATA_CREDIT),
+        el("p", "sub trademark-credit selectable", TRADEMARK_DATA_CREDIT));
     }
     return f;
   }

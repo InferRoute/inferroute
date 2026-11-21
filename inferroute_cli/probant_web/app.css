@@ -446,6 +446,9 @@ body.home .top { position: sticky; top: 0; z-index: 5; }
 /* Terms, privacy and support under the Matters page and Help (22 Oct). */
 .legal { max-width: 1040px; margin: -40px auto 0; padding: 0 20px 28px; color: var(--muted); font-size: 13px; line-height: 1.9; }
 .legal button.link { font-size: 13px; }
+/* The data credits (EPO licence 10.2, CC BY 4.0, INPI Licence Ouverte): plain, small, selectable text. */
+.legal .patent-credit, .legal .trademark-credit { margin: 4px 0 0; line-height: 1.6; }
+.results-credit { margin-top: 10px; font-size: 12px; line-height: 1.5; }
 .selectable { user-select: text; -webkit-user-select: text; }
 .page-head { margin-bottom: 14px; }
 .sub { color: var(--muted); font-size: 13px; }

@@ -29,7 +29,7 @@ function matterName(id) {
     try { key = sessionStorage.getItem(KEY_STORE) || ""; } catch (_) { key = ""; }
   }
 
-  const { el, clear, markdown, renderCheck, unitStateText, unitsExplained, fillUnitsChip } = window.ProbantUI;
+  const { el, clear, markdown, renderCheck, unitStateText, unitsExplained, fillUnitsChip, PATENT_DATA_CREDIT } = window.ProbantUI;
   // ── the Asian list ──
   // On an index carrying the Asian layer, a search also returns its OWN list of CN/JP/KR/TW patent families with no
   // US/EP/WO member, ranked by dense similarity alone (not citation-expanded, not reranked). It is shown BELOW the
@@ -1348,6 +1348,8 @@ function matterName(id) {
     const holder = $("results-list");
     clear(holder);
     holder.append(list);
+    // The credit for the data these documents come from, once under the list (EPO licence 10.2, CC BY 4.0).
+    $("results-credit").textContent = PATENT_DATA_CREDIT;
   }
 
   // A title from a search card on this page, for a document marked in this session.

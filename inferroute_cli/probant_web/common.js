@@ -256,5 +256,11 @@ window.ProbantUI = (() => {
     return kinds.size === 1 ? `${unitCount(list.length, list[0].unit)} in use` : `${list.length} in use`;
   }
 
-  return { el, clear, inline, markdown, renderCheck, unitsSummary, unitStateText, unitsExplained, unitCount, inUseText, fillUnitsChip };
+  // The patent-data credit, verbatim as Henry approved it (Telegram 5396) and as live on inferroute.ai/legal
+  // (20 Nov). EPO licence 10.2 wants it in the product; CC BY 4.0 wants it where the material is used. Shown
+  // under every list of documents found and in the footer of the Matters and Help pages. Change it only with
+  // /legal, and only on Henry's word: tests/test_patent_data_credit.py pins it.
+  const PATENT_DATA_CREDIT = "Patent data in the app: USPTO open data; “Google Patents Public Data” by IFI CLAIMS Patent Services and Google, used under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), which we index, excerpt and rank; and EPO worldwide bibliographic data (DOCDB). This product contains data sourced from EPO databases, © European Patent Organisation.";
+
+  return { el, clear, inline, markdown, renderCheck, unitsSummary, unitStateText, unitsExplained, unitCount, inUseText, fillUnitsChip, PATENT_DATA_CREDIT };
 })();

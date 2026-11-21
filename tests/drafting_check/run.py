@@ -229,15 +229,16 @@ def _generated_chars(raw: bytes) -> int:
 
 
 def _last_usage(raw: bytes):
-    """(prompt_tokens, completion_tokens) of the LAST `usage` object in a JSON or SSE body, or None."""
-    found = None
-    for m in re.finditer(rb'"usage"\s*:\s*(\{[^{}]*\})', raw):
-        try:
-            u = json.loads(m.group(1))
-            found = (int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0))
-        except (ValueError, TypeError):
-            continue
-    return found
+    """(input, output) tokens of the LAST usage chunk, read with the lane's OWN parser
+    (translate.scan_openai_usage). The first version matched `"usage":{...}` with no nested braces and so
+    missed every real chunk, which carries `prompt_tokens_details: {...}` (21 Nov: 34/34 "no usage")."""
+    from inferroute_local.confidential import translate
+    u: dict = {}
+    for line in raw.splitlines():
+        translate.scan_openai_usage(line, u)
+    if not u:
+        return None
+    return (int(u.get("input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0), int(u.get("output_tokens") or 0))
 
 
 def metered(app, budget: Budget, per_run: dict):
@@ -353,7 +354,8 @@ def row_of(name, lang, res) -> dict:
             "features_words": first and first["features_words"],
             "features_type": first and first["features_type"],
             "model_requests": res.get("requests"), "capped": res.get("capped", False),
-            "search_stub_hits": res.get("stub_hits", 0), "search_stub_paths": res.get("stub_paths", []), "stderr_tail": res.get("stderr_tail", "")}
+            "search_stub_hits": res.get("stub_hits", 0), "search_stub_paths": res.get("stub_paths", []), "stderr_tail": res.get("stderr_tail", ""),
+            "receipt_counters": res.get("receipt_counters", {})}
 
 
 async def main_async(a) -> int:
@@ -441,6 +443,10 @@ async def main_async(a) -> int:
                                stub_paths=sorted({f"{m} {pth}" for m, pth in _SearchStub.hits}))
                     server.should_exit = True
                     await task
+                    # The session's own receipt: the counters the lane accounted (and reported to the relay).
+                    res["receipt_counters"] = {k: v for k, v in (getattr(session.receipt, "counters", None) or {}).items()
+                                               if k in ("input_tokens", "output_tokens", "cache_read_input_tokens",
+                                                        "estimated_cost_usd")}
                     session.close()
                     rows.append({**row_of(name, lang, res), "model": getattr(receipt, "model_short", ""),
                                  "spent_usage_usd_cum": round(budget.spent_usage, 4),

@@ -80,7 +80,7 @@ def sync_fr_weeks() -> list:
     return added
 
 
-def rows(today: str, log):
+def rows(today: str, log, stats=None):
     import tm_inpi
     import tm_inpi_eu
     import tm_inpi_wo
@@ -113,11 +113,17 @@ def rows(today: str, log):
     parts.append(tm_inpi_eu.rows(eu))
     sources.append("EUIPO (EU trade marks, as republished in INPI open data)")
     dates.append(f"EU {tm_inpi_eu.data_date(eu)}")
+    future = {"EU": tm_inpi_eu.future_dated_count(eu)}
 
     wo = tm_inpi_wo.current(EU_WO)
     parts.append(tm_inpi_wo.rows(wo, today))
     sources.append("WIPO (international registrations designating France or the EU, as republished in INPI open data)")
     dates.append(f"WO {tm_inpi_wo.data_date(wo)}")
+    future["WO"] = tm_inpi_wo.future_dated_count(wo)
+    # filed after their file was fetched = source errors; kept out of data_date so they cannot publish a false date
+    log(f"future-dated filings excluded from data_date: {future}")
+    if stats is not None:
+        stats["future_dated_excluded"] = future
 
     au = json.loads(AU_ROWS.read_text())
     parts.append((tuple(r) for r in au["rows"]))  # optional register: last, one span
@@ -212,12 +218,13 @@ def main():
     t = time.time()
     added = sync_fr_weeks()
     log(f"FR weekly files added: {added or 'none'}")
-    it, date, sources = rows(a.today, log)
+    stats = {}
+    it, date, sources = rows(a.today, log, stats)
     info = T.build(it, out, date, sources)
     log(f"built {out.name}: {info.get('marks')} marks in {round(time.time() - t)} s")
     rep = check(out, a.prev, log)
     rep.update({"index": out.name, "built": info.get("built"), "data_date": date, "prev": str(a.prev),
-                "prev_sha256": sha256(a.prev), "log": lines})
+                "prev_sha256": sha256(a.prev), "log": lines, **stats})
     if rep["ok"]:
         rep["sha256"] = sha256(out)
         (a.out_dir / (out.name + ".sha256")).write_text(f"{rep['sha256']}  {out.name}\n")

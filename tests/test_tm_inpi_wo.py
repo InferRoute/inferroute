@@ -37,3 +37,11 @@ def test_the_newest_revision_wins():
 def test_an_ir_expiring_on_the_build_date_is_still_held():
     state = tm_inpi_wo.merge([rec("7", "Today", expiry="20261111")])
     assert len(list(tm_inpi_wo.rows(state, today="2026-11-11"))) == 1
+
+
+def test_a_filing_later_than_its_fetch_does_not_set_the_data_date():
+    good = dict(rec("1", "Real", date="20261110"), _fetched="20261124")
+    bad = dict(rec("2", "Typo", date="20271110"), _fetched="20261124")
+    state = tm_inpi_wo.merge([good, bad])
+    assert tm_inpi_wo.data_date(state) == "2026-11-10"
+    assert tm_inpi_wo.future_dated_count(state) == 1

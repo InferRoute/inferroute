@@ -10,11 +10,10 @@ here, and an IR with no word element cannot be matched against a name. Both are 
 HELD_AS["WIPO"]). The pull starts at 1996, so older IRs are absent unless INPI lists them under a later month.
 """
 import datetime
-import glob
 from pathlib import Path
 from typing import Dict, Iterator, Optional, Tuple
 
-from tm_inpi_eu import merge  # same newest-revision-wins rule
+from tm_inpi_eu import future_dated, future_dated_count, merge, read_files  # same rules as the EU pull
 
 DESIGNATING = {"FR", "EM"}
 # Not "registered": INPI's copy cannot show whether protection was granted in France or the EU (for about half of
@@ -24,9 +23,7 @@ STATUS = "international registration"
 
 
 def read(folder: Path) -> Iterator[Dict]:
-    import pyarrow.parquet as pq
-    for f in sorted(glob.glob(str(Path(folder) / "WO_*.parquet"))):
-        yield from pq.read_table(f).to_pylist()
+    return read_files(folder, "WO_*.parquet")
 
 
 def current(folder: Path) -> Dict[str, Dict]:
@@ -38,7 +35,7 @@ def _day(d: str) -> str:
 
 
 def data_date(state: Dict[str, Dict]) -> str:
-    newest = max((r.get("application_date") or "" for r in state.values()), default="")
+    newest = max((r.get("application_date") or "" for r in state.values() if not future_dated(r)), default="")
     return _day(newest) or "unknown"
 
 

@@ -8,7 +8,9 @@ inpi_revision wins, and identical repeats collapse.
 As for the French register, a mark is kept when its status is live and it has a word element: a figurative
 mark with no text cannot be matched against a name.
 """
+import datetime
 import glob
+import os
 from pathlib import Path
 from typing import Dict, Iterable, Iterator, Tuple
 
@@ -23,11 +25,27 @@ DEAD = {
 REGISTERED = {"Registered", "Registration cancellation pending"}
 
 
-def read(folder: Path) -> Iterator[Dict]:
-    """Every record of every EU_*.parquet, in file order (pyarrow is needed here only, on the building side)."""
+FETCHED = "_fetched"  # YYYYMMDD (UTC) the month file was written by the pull: no filing can be later than that
+
+
+def fetched_of(path) -> str:
+    return datetime.datetime.fromtimestamp(os.path.getmtime(path), datetime.timezone.utc).strftime("%Y%m%d")
+
+
+def read_files(folder: Path, pattern: str) -> Iterator[Dict]:
+    """Every record of every matching Parquet, in file order, stamped with its file's fetch date
+    (pyarrow is needed here only, on the building side)."""
     import pyarrow.parquet as pq
-    for f in sorted(glob.glob(str(Path(folder) / "EU_*.parquet"))):
-        yield from pq.read_table(f).to_pylist()
+    for f in sorted(glob.glob(str(Path(folder) / pattern))):
+        day = fetched_of(f)
+        for r in pq.read_table(f).to_pylist():
+            r[FETCHED] = day
+            yield r
+
+
+def read(folder: Path) -> Iterator[Dict]:
+    """Every record of every EU_*.parquet."""
+    return read_files(folder, "EU_*.parquet")
 
 
 def merge(records: Iterable[Dict]) -> Dict[str, Dict]:
@@ -55,9 +73,20 @@ def statuses(state: Dict[str, Dict]) -> Dict[str, int]:
     return dict(sorted(out.items(), key=lambda kv: -kv[1]))
 
 
+def future_dated(r: Dict) -> bool:
+    """A filing date later than the day its file was fetched is impossible, so it is a source error. Such a record
+    must not set the public "data up to" date (it is still indexed: the mark exists, only its date is wrong)."""
+    d, f = r.get("application_date") or "", r.get(FETCHED) or ""
+    return bool(d and f and d > f)
+
+
+def future_dated_count(state: Dict[str, Dict]) -> int:
+    return sum(1 for r in state.values() if future_dated(r))
+
+
 def data_date(state: Dict[str, Dict]) -> str:
-    """The newest filing date the pull holds, YYYY-MM-DD."""
-    newest = max((r.get("application_date") or "" for r in state.values()), default="")
+    """The newest filing date the pull holds, YYYY-MM-DD, ignoring future-dated records."""
+    newest = max((r.get("application_date") or "" for r in state.values() if not future_dated(r)), default="")
     return f"{newest[:4]}-{newest[4:6]}-{newest[6:8]}" if len(newest) == 8 else "unknown"
 
 

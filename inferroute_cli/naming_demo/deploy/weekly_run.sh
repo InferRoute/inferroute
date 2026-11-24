@@ -22,4 +22,6 @@ rm -f "$OLD"
 # Name watch: export from the site, match, post alerts. Skips itself until NAMES_WATCH_*_URL are set in the env file.
 set -a; . "$HOME/.config/anteriora-names/env"; set +a
 python3 tools/watch_sync.py "$HOME/anteriora-tmdata/watch/delta-${TODAY//-/}.sqlite"
+# claims.tm_data_dates from the report of the index both hosts now serve (fail-closed: hosts disagree -> nothing written, run red)
+python3 tools/tm_claims_dates.py
 ls -1t "$W"/index-*.sqlite | tail -n +4 | while read -r f; do rm -f "$f" "$f.sha256" "${f%.sqlite}.report.json"; done

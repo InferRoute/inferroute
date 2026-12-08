@@ -348,6 +348,28 @@ def rude(name: str) -> bool:
     return any(r in n for r in RUDE)
 
 
+def split_own(raw: str, cap: int = 5) -> tuple[list[str], list[dict]]:
+    """A visitor's own names: the ones checked, and every one left out with the reason, so nothing is dropped
+    silently (an agent read a silent drop as "screened, no conflicts": branding session, 7 Dec)."""
+    kept, dropped, seen = [], [], set()
+    for x in re.split(r"[,\s]+", raw or ""):
+        if not x:
+            continue
+        s = re.sub(r"[^A-Za-z]", "", x)
+        if len(s) < 4:
+            dropped.append({"name": x, "reason": "under 4 letters"})
+        elif len(s) > 11:
+            dropped.append({"name": x, "reason": "over 11 letters"})
+        elif s.lower() in seen:
+            dropped.append({"name": x, "reason": "given twice"})
+        elif len(kept) >= cap:
+            dropped.append({"name": x, "reason": f"over the {cap}-name limit"})
+        else:
+            seen.add(s.lower())
+            kept.append(s[0].upper() + s[1:])
+    return kept, dropped
+
+
 def clean_names(xs) -> list[str]:
     out, seen = [], set()
     for x in xs or []:
@@ -378,15 +400,15 @@ class Run:
     def go(self):
         q = self.q
         idea, tone = q.get("idea", "").strip()[:600], q.get("tone", "any")
-        own = clean_names(re.split(r"[,\s]+", q.get("own", "")))[:5]
+        own, dropped = split_own(q.get("own", ""))
         countries = [c for c in q.get("countries", "EU,US").split(",") if c in COUNTRIES] or ["EU", "US"]
         registers = {r for c in countries for r in (COUNTRIES[c]["registers"] or [])}
         also = [COUNTRIES[c]["also"] for c in countries if COUNTRIES[c].get("also")]
         countries = [c for c in countries if COUNTRIES[c]["registers"] is not None] or ["EU", "US"]
         unchecked = ["United Kingdom", "national marks in Germany, Spain, Italy and other countries"]
         given = [c for c in re.findall(r"\d+", q.get("classes", "")) if 1 <= int(c) <= 45][:5]
-        yield self.emit({"t": "start", "run": self.id, "idea": idea, "own": own, "countries": countries,
-                         "unchecked": unchecked})
+        yield self.emit({"t": "start", "run": self.id, "idea": idea, "own": own, "dropped": dropped,
+                         "countries": countries, "unchecked": unchecked})
 
         # 1. names (and classes) from the AI lane; own names skip generation
         classes, why = given, {}
@@ -519,14 +541,15 @@ class Report(Run):
 
     def go(self):
         q = self.q
-        names = clean_names(re.split(r"[,\s]+", q.get("names", "")))[:5]
+        names, dropped = split_own(q.get("names", ""))
         countries = [c for c in q.get("countries", "EU,US").split(",") if c in COUNTRIES
                      and COUNTRIES[c]["registers"] is not None] or ["EU", "US"]
         registers = {r for c in countries for r in COUNTRIES[c]["registers"]}
         also = [COUNTRIES[c]["also"] for c in countries if COUNTRIES[c].get("also")]
         classes = [c for c in re.findall(r"\d+", q.get("classes", "")) if 1 <= int(c) <= 45][:6] or ["9", "42"]
         from .nice_classes import NICE
-        yield self.emit({"t": "start", "kind": "report", "run": self.id, "names": names, "countries": countries,
+        yield self.emit({"t": "start", "kind": "report", "run": self.id, "names": names, "dropped": dropped,
+                         "countries": countries,
                          "classes": {c: NICE[int(c)] for c in classes},
                          "data": self.app.data, "unchecked": ["United Kingdom",
                                                               "national marks in Germany, Spain, Italy and other countries"]})

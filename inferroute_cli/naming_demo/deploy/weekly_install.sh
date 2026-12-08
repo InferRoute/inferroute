@@ -24,7 +24,21 @@ sys.exit(0 if d.get('index')=='$WANT' and set(d.get('why',[]))<={'model-key'} el
   done
   return 1
 }
-# ft first
+# ft first -- unless ft is UNREACHABLE (no ssh connection at all), in which case mgld is rolled alone and the
+# skip is recorded in a marker that tm_claims_dates.py requires before it accepts a one-host claim. A reachable
+# ft that fails to install or come back healthy still stops the run before mgld, as before.
+PEER_DOWN=$HOME/anteriora-tmdata/weekly/peer-down.json
+if ! timeout 20 ssh -o ConnectTimeout=10 -o BatchMode=yes henry-ft true 2>/dev/null; then
+  printf '{"peer": "henry-ft", "sha256": "%s", "utc": "%s"}\n' "$WANT" "$(date -u +%FT%TZ)" > "$PEER_DOWN"
+  echo "ft UNREACHABLE: rolling mgld only; ft stays on its old index until the next run (marker $PEER_DOWN)" >&2
+  D=$HOME/$B/data
+  bash "$INST" - keep "$IDX" "$D/com.npy" "$D/net.npy" "$WANT" "$X"
+  systemctl --user restart anteriora-names.service
+  health "" || { echo "mgld did not come back healthy on $WANT (ft unreachable)" >&2; exit 1; }
+  echo "mgld serving $WANT (ft skipped: unreachable)"
+  exit 0
+fi
+rm -f "$PEER_DOWN"
 rsync -a "$IDX" henry-ft:"$B/data/index.sqlite.incoming"
 XR=""
 if [ -n "$X" ]; then rsync -a --delete --include='*.npy' --include='prices.json' --exclude='*' "$X"/ henry-ft:"$B/data/extra.incoming/"; XR="\$D/extra.incoming"; fi

@@ -359,7 +359,7 @@ def split_own(raw: str, cap: int = 5) -> tuple[list[str], list[dict]]:
         if len(s) < 4:
             dropped.append({"name": x, "reason": "under 4 letters"})
         elif len(s) > 11:
-            dropped.append({"name": x, "reason": "over 11 letters: not screened"})
+            dropped.append({"name": x, "reason": "over 11 letters"})
         elif s.lower() in seen:
             dropped.append({"name": x, "reason": "given twice"})
         elif len(kept) >= cap:

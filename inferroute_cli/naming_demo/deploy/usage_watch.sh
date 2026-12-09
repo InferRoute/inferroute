@@ -4,7 +4,7 @@
 # 80 %, and one when the ceiling is reached. State: ~/.local/state/anteriora-names/usage-alerts (day:level lines).
 set -euo pipefail
 set -a; . "$HOME/.config/anteriora-names/env"; set +a
-J=$(curl -sS -m 20 https://anteriora.inferroute.ai/api/anteriora/names/usage -H "x-anteriora-names-secret: $NAMES_SECRET")
+J=$(curl -sS -m 20 https://anteriora.ai/api/anteriora/names/usage -H "x-anteriora-names-secret: $NAMES_SECRET")
 read -r DAY RUNS CAP < <(python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["day"], d["runs"], d["cap"])' <<<"$J")
 S=$HOME/.local/state/anteriora-names; mkdir -p "$S"; F=$S/usage-alerts; touch "$F"
 send() { grep -qx "$DAY:$1" "$F" && return 0; "$HOME/.local/bin/tg-send" "$2" && echo "$DAY:$1" >> "$F"; }

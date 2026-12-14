@@ -309,7 +309,20 @@ def test_the_gpu_limitation_does_not_imply_a_binding_nvidia_does_not_provide():
     text = dict(A.LIMITATIONS)["gpu-binding"]
     assert "no way to prove from the outside" in text.replace("\n", " ").replace("  ", " ") or \
            "provides no way" in text
-    assert "confidential-computing mode" in text
+    flat = text.replace("\n", " ").replace("  ", " ")
+    # The signed flag is the multi-GPU link mode, not CC-vs-developer mode: the text must still admit the latter
+    # is unreported (nvtrust: developer mode is seen only locally, through NVML).
+    assert "confidential-computing or developer mode is not reported" in flat
+    assert "links to the other GPUs" in flat
+
+
+def test_the_shared_machine_limitation_never_claims_a_machine_of_ones_own():
+    text = dict(A.LIMITATIONS)["shared-machine"]
+    assert "other customers' programs" in text and "not by the hardware" in text
+    ids = [k for k, _ in A.LIMITATIONS]
+    assert ids.index("build-review") < ids.index("shared-machine") < ids.index("gpu-binding")
+    for overclaim in ("only you", "only yours", "cannot read", "keeps nothing"):
+        assert overclaim not in text.lower()
 
 
 # ── model fallback, and the two lines it must not cross ──────────────────────────────────────────

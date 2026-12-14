@@ -430,3 +430,64 @@ def test_an_unsigned_refusal_decides_nothing(signing):
     b = next(x for x in builds.BUNDLED if x["id"] == "tee-vm-2026-09-20")
     builds.absorb_remote([{k: b[k] for k in ("id", "mrtd", "rtmr1", "rtmr2", "rtmr3")} | {"status": "refused"}])
     assert builds.lookup(b["mrtd"], ["", b["rtmr1"], b["rtmr2"], b["rtmr3"]])["status"] == "observed"
+
+
+# ── guest image 1.5.0, reproduced 2026-11-02 — BEFORE any instance ran it ──
+# Same kernel as 1.4.1 (so the same Authenticode digest and the same RTMR1); the command line and
+# the initramfs changed. The registers equal the operator's 17 registered 1.5.0 profiles; no live
+# quote existed to match on the day (the fleet was on 1.4.1 and the refused 1.3.1).
+DIRECT_150_CMDLINE_EVENT = "7d042e521d3762389390ce13fb3975e9207a1b065427a6317762c0cc1e30bb3d2352e263ac743f8db4e97031fab17165"
+DIRECT_150_INITRD_EVENT = "dc1f0439224f176aee3f69f089ac91c038b51ba42b2e02c13444baa7bdba72b80c8360fb1166597f25dcb07fdd8148d5"
+
+
+def _direct_150():
+    return next(b for b in builds.BUNDLED if b["id"] == "tee-vm-2026-10-11")
+
+
+def test_the_150_build_claims_only_what_was_recomputed():
+    b = _direct_150()
+    assert b["status"] == "observed"
+    assert b["reproduced"] == ["rtmr1", "rtmr2", "rtmr3"], "mrtd was not recomputed for this build"
+    assert set(b["reproduced_from"]) == {"vmlinuz", "initrd", "cmdline", "rtmr3_manifest"}
+    for reg in b["reproduced"]:
+        assert b.get(reg)
+    assert "matched against live quotes since 2026-11-25" in b["note"], "the row must say when it first met live hardware"
+    assert "not rebuilt from source" in b["note"], "the note must keep the root-filesystem boundary"
+
+
+def test_the_150_build_shares_the_141_kernel_and_rtmr1_but_not_rtmr2_or_rtmr3():
+    a, b = _direct(), _direct_150()
+    assert a["reproduced_from"]["vmlinuz"] == b["reproduced_from"]["vmlinuz"]
+    assert a["rtmr1"] == b["rtmr1"]
+    assert a["reproduced_from"]["initrd"] != b["reproduced_from"]["initrd"]
+    assert a["rtmr2"] != b["rtmr2"] and a["rtmr3"] != b["rtmr3"]
+    assert a["mrtd"] == b["mrtd"], "same firmware blob, so one MRTD"
+
+
+def test_150_rtmr1_and_rtmr2_reproduce_the_recorded_values():
+    import hashlib
+    s = lambda x: hashlib.sha384(x).digest()
+    assert repro._fold([bytes.fromhex(DIRECT_KERNEL_AUTHENTICODE),
+                        s(b"Calling EFI Application from Boot Option"), s(bytes(4)),
+                        s(b"Exit Boot Services Invocation"),
+                        s(b"Exit Boot Services Returned with Success")]) == _direct_150()["rtmr1"]
+    assert repro._fold([bytes.fromhex(DIRECT_150_CMDLINE_EVENT), bytes.fromhex(DIRECT_150_INITRD_EVENT)]) == _direct_150()["rtmr2"]
+
+
+def test_the_reproduction_tool_knows_both_manifest_names():
+    """1.5.0 renamed the baked file list; a tool that only looks for the 1.4.x name silently skips RTMR3."""
+    assert "etc/tdx-rtmr3-expected-hashes" in repro.MANIFESTS_IN_INITRD
+    assert "etc/rootfs-manifest" in repro.MANIFESTS_IN_INITRD
+
+
+def test_the_150_records_file_for_signing_matches_the_bundled_row():
+    """The file Henry signs and the row the next release ships must name the same enclave."""
+    import json
+    p = Path("/home/henry/inferroute-publication/enclave-builds/records-1.5.0.json")
+    if not p.exists():
+        pytest.skip("publication records not on this machine")
+    row = next(r for r in json.load(p.open()) if r["id"] == "tee-vm-2026-10-11")
+    b = _direct_150()
+    for k in ("id", "status", "mrtd", "rtmr1", "rtmr2", "rtmr3", "reproduced", "reproduced_from"):
+        assert row[k] == b[k], k
+    assert builds.signed_bytes(row) == builds.signed_bytes(b)

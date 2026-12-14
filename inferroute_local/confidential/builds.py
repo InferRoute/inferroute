@@ -27,7 +27,7 @@ A register in this list no longer rests on the operator's word:
          is why one MRTD covers a whole fleet of differently-shaped hosts).
   rtmr1  the bootloader chain: partition table, then shim and GRUB, Authenticode-hashed.
   rtmr2  the owner-key variables, then the kernel command line and the initramfs.
-  rtmr3  the root-filesystem file list. Only for direct-boot images (1.4.x): there it is one extend
+  rtmr3  the root-filesystem file list. Only for direct-boot images (1.4.x, 1.5.x): there it is one extend
          over the sorted file-hash list the build bakes into the initramfs, and the initramfs is
          itself in rtmr2 — so the list is pinned by a register we derive, and rtmr3 follows from it.
          On the 1.3.x images the root filesystem is encrypted in the download and rtmr3 cannot be
@@ -138,6 +138,52 @@ BUNDLED: list[dict] = [
             "rtmr3_manifest": "c9ac615e2233ebca19bdfafdeb1275c99c174bc88c048c72b92dfe46d8197cd3",
         },
         "note": "operator guest image 1.4.1 (direct boot); RTMR1+RTMR2+RTMR3 recomputed from the published kernel/initramfs/cmdline (RTMR3 from the file list baked into the initramfs; root filesystem not rebuilt from source); MRTD not recomputed; 1.4.0 is NOT recorded (its artifacts are no longer published)",
+    },
+    {
+        # Operator guest image 1.5.0, tagged and published 2026-10-11 at the operator's artifact root —
+        # overwriting 1.4.1's artifacts, as the operator does on every release.
+        # Recorded on 2026-11-02 AHEAD of the fleet moving to it, because once it rolls the lane has
+        # no machine until this row exists, and the artifacts to reproduce it from may be gone by then.
+        #
+        # `observed`, with the same honesty as the 1.4.1 row, plus one difference that matters:
+        #   reproduced  RTMR1, RTMR2, RTMR3, by us, on 2026-11-02, from the published kernel /
+        #               initramfs / command line (`scripts/reproduce_enclave_build.py --direct`).
+        #               The kernel is byte-identical to 1.4.1's (same sha256), so RTMR1 is unchanged;
+        #               the command line and initramfs changed, so RTMR2 did. RTMR3 is the same one
+        #               extend over the sorted file list the build bakes into the initramfs — 1.5.0
+        #               renamed it /etc/rootfs-manifest (49,236 files; `tee-measure`, formerly
+        #               `tdx-measure`, walks the SAME path list as 1.4.1 up to two renamed entries).
+        #   checked     the three registers equal all 17 of the operator's registered 1.5.0 profiles
+        #               (its /servers/tee/measurements, served inside the candidates document). That is
+        #               the operator's own prediction from the same artifacts, not hardware.
+        #   matched     against LIVE quotes since 2026-11-25, when the fleet began moving to 1.5.0 (on
+        #               2026-11-02, when this row was written, no 1.5.0 instance was in the fleet).
+        #               In the 7 days to 2026-12-14, 16 of the 17 verified sessions on InferRoute's own machine ran
+        #               on this build, through the signed copy the relay serves.
+        #   NOT         MRTD (the manifest's OVMF.inteltdx.fd sha256 01731a86… is the blob MRTD was
+        #               reproduced from on 2026-09-12 and the register is unchanged: an identity).
+        #   NOT         audited: the 1.4.1 -> 1.5.0 diff (270 files) was not read, only its changelog.
+        #               That changelog is hardening (every build download pinned by sha256, root key
+        #               pinned by sha256, authorized_keys purged, nonces strict) plus one scope change:
+        #               the image now also boots on AMD SEV-SNP, which does not touch the TDX chain.
+        "id": "tee-vm-2026-10-11",
+        "status": "observed",
+        "first_seen": "2026-11-02",
+        "mrtd": "261ce538b435e2d0e85fc97e254bc99154c507b7a8e13d59b69f8532384f1d0bfaadfddf3fccc6e0a411203840bbee8d",
+        "rtmr1": "d3a862ff47357f374fc72c7f02a480a13790d1805e24aaa8de1f03994256625ce0f593ae35ea8f0c24d09f7df36cb0ed",
+        "rtmr2": "e1de99043052f3e1ab5a4463d3310b5680e851631adf10e071b15cbd8b4d664ea435b0ec33e7f18e908dda60734056f7",
+        "rtmr3": "9617be835beac8c62093a9db424f015f3e12651235d0101c112729e7225b7a70836a184dee0b45f28cd190f1871afe6e",
+        "reproduced": ["rtmr1", "rtmr2", "rtmr3"],
+        "reproduced_on": "2026-11-02",
+        # SHA-256 of the three published files (equal to the operator's tdx-guest.manifest.json for
+        # version 1.5.0) and of the RTMR3 file list as extracted from that initramfs.
+        "reproduced_from": {
+            "vmlinuz": "d5d71ed32239eaa9bcb0528227a7adb62688250ce9f163b3e04e9675ddf86cff",
+            "initrd": "0d099738a1461f5b952edec7776a5fecde604cf2fc5b782cd4d2195ff8529b28",
+            "cmdline": "77730bb1e7fdf13c8c9844c4749661987a219c8f1df6c0409d646488ebfa2fc0",
+            "rtmr3_manifest": "08e08e4e4d06e3603f304fe129ea1b5dda67813cc6fa91eb821a87ec3f5440d4",
+        },
+        "note": "operator guest image 1.5.0 (direct boot); RTMR1+RTMR2+RTMR3 recomputed from the published kernel/initramfs/cmdline (RTMR3 from the file list baked into the initramfs; root filesystem not rebuilt from source); equal to the operator's 17 registered 1.5.0 profiles, and matched against live quotes since 2026-11-25; MRTD not recomputed",
     },
 ]
 

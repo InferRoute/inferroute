@@ -46,7 +46,7 @@ Two boot models, because the operator changed how it boots between image version
 
   GRUB chain (guest image 1.3.x, `--image`): firmware -> shim -> GRUB -> kernel. RTMR1 is the
          partition table plus shim and GRUB; RTMR2 the owner-key variables, command line, initramfs.
-  direct boot (guest image 1.4.x, `--direct`): the host hands the firmware the kernel, initramfs
+  direct boot (guest image 1.4.x and 1.5.x, `--direct`): the host hands the firmware the kernel, initramfs
          and command line itself, so shim and GRUB are not in the chain at all. RTMR1 is the raw
          kernel PE image; RTMR2 is the command line as the firmware passes it (with `initrd=initrd `
          PREPENDED) and the initramfs. The three files are published by the operator next to the disk
@@ -362,7 +362,10 @@ def rtmr2_direct(cmdline: str, initrd: bytes) -> tuple[str, list[tuple[str, str]
     return _fold([d for _, d in log]), [(n, d.hex()) for n, d in log]
 
 
-MANIFEST_IN_INITRD = "etc/tdx-rtmr3-expected-hashes"
+# The baked file-hash list: 1.4.x name first, then the 1.5.0 name (sek8s renamed rtmr3-measure to
+# rootfs-measure and the manifest with it; the format and the fold are unchanged).
+MANIFESTS_IN_INITRD = ("etc/tdx-rtmr3-expected-hashes", "etc/rootfs-manifest")
+MANIFEST_IN_INITRD = MANIFESTS_IN_INITRD[0]   # kept for callers that import it
 
 
 def rtmr3_from_manifest(text: bytes) -> tuple[str, int]:
@@ -393,7 +396,7 @@ def manifest_from_initrd(initrd: Path, workdir: Path) -> bytes | None:
     if r.returncode != 0:
         print(f"    unmkinitramfs failed ({r.returncode}); RTMR3 skipped")
         return None
-    hits = sorted(out.glob(f"**/{MANIFEST_IN_INITRD}"))
+    hits = [h for name in MANIFESTS_IN_INITRD for h in sorted(out.glob(f"**/{name}"))]
     return hits[0].read_bytes() if hits else None
 
 
@@ -581,7 +584,7 @@ def _main_direct(a) -> int:
     computed = {"rtmr1": r1, "rtmr2": r2}
     manifest = manifest_from_initrd(tmp / "initrd", tmp)
     if manifest is None:
-        print(f"    rtmr3 skipped: no /{MANIFEST_IN_INITRD} in the initramfs (pre-1.4 image, or unmkinitramfs missing)")
+        print(f"    rtmr3 skipped: none of /{' /'.join(MANIFESTS_IN_INITRD)} in the initramfs (pre-1.4 image, or unmkinitramfs missing)")
     else:
         computed["rtmr3"], n_files = rtmr3_from_manifest(manifest)
         inputs["rtmr3_manifest"] = hashlib.sha256(manifest).hexdigest()

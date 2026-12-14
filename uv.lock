@@ -349,7 +349,7 @@ wheels = [
 
 [[package]]
 name = "inferroute"
-version = "0.9.144"
+version = "0.9.145"
 source = { editable = "." }
 dependencies = [
     { name = "click" },

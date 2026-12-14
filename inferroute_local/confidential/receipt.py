@@ -215,7 +215,8 @@ def lane_preamble(r: "Receipt") -> str:
     return (
         "# Confidential session (InferRoute)\n"
         f"The assistant in this session is {r.upstream_model}, reached through InferRoute's confidential lane, on machine "
-        f"{str(inst.get('id') or '')[:8]}: an Intel TDX virtual machine with NVIDIA GPUs. Before this session opened, the "
+        f"{str(inst.get('id') or '')[:8]}: an Intel TDX virtual machine with NVIDIA GPUs. This machine may also run other "
+        "customers' programs; it is not reserved for this user. Before this session opened, the "
         f"user's own computer checked that machine's hardware report against a fresh challenge ({', '.join(passed)}); "
         "every request is encrypted on the user's computer to a key that report commits to (ML-KEM-768 + "
         "ChaCha20-Poly1305), and replies are encrypted back. What that check does NOT cover: the program that decrypts "

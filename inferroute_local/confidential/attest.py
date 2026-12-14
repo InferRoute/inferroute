@@ -113,11 +113,19 @@ LIMITATIONS = (
                      "the code the model is served with, which nothing measures (an open issue in the "
                      "operator's public tracker asks for a proof of it). That software could change without "
                      "changing any measurement."),
+    # Reviewed 2026-12-14 (Henry's A; text: shared/qa/privacy/2026-12-14-assistant-lane-limitation-WORDING.md
+    # sha256 f37ac1e5, 'Revision ~16:45Z'). A third party grouped 176 production quotes by the attestation key in
+    # report_data[32:64]: one machine carries several accounts' programs. The hardware seals the machine, not each
+    # customer in it. Never strengthen this to "only you" or "the operator cannot read".
+    ("shared-machine", "The hardware seals the AI machine as a whole from the operator's host. Inside it, other "
+                       "customers' programs may also run, kept apart from yours by the operator's software, not by "
+                       "the hardware."),
     ("gpu-binding", "The GPU reports are signed by the same quote-bound key as the rest of the evidence, so "
                     "the enclave itself vouches that these are its GPUs — but NVIDIA provides no way to prove "
                     "from the outside that an attested GPU is attached to an attested CPU enclave. That step "
-                    "rests on the enclave's own software, which is not all measured, like everything else inside it. NVIDIA also "
-                    "does not report a GPU's confidential-computing mode, so it cannot be checked here."),
+                    "rests on the enclave's own software, which is not all measured, like everything else inside it. Each GPU's "
+                    "signed report states how its links to the other GPUs are protected; whether the GPU itself ran in "
+                    "confidential-computing or developer mode is not reported, so it cannot be checked here."),
     ("metadata-visible", "Your account, session, the model, message sizes and timing are visible to relays; "
                          "the words travel encrypted to the machine's key, by this computer's own account.")
 )

@@ -1435,3 +1435,14 @@ def test_a_usage_report_carries_the_relays_request_id(world):
     # A malformed id is not echoed.
     from inferroute_local.confidential.session import relay_request_id
     assert relay_request_id({"X-InferRoute-Request-Id": "bad id; drop"}) == ""
+
+
+def test_the_preamble_tells_the_model_the_machine_is_shared():
+    """2026-12-14 (Henry's A): the assistant must never answer "is this machine only mine?" with yes."""
+    from inferroute_local.confidential.receipt import Receipt, lane_preamble
+    r = Receipt(session_id="s", model_short="kimi-k3", upstream_model="kimi-k3", fleet_id="fl_x", transport="relay",
+                instance={"id": "abcdef0123"})
+    r.verdict = "confidential"
+    text = lane_preamble(r)
+    assert "This machine may also run other customers' programs; it is not reserved for this user." in text
+    assert "other customers' programs may also run" in text, "the shared-machine limitation rides in the limitations too"

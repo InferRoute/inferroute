@@ -107,6 +107,12 @@ RECORDED_BUILDS: List[Dict[str, Any]] = [
      "rtmr2": "da23f73e0fddeb8128f706ecfbecbcf8cee34af7e4907d8fbc85e9b216acee27bf6cc3655eaf4d33cab76adea79fa153",
      "rtmr3": "d9dc4c6079fb12a21ad2aa8e329d8bfa61aaa13d3ffd10a93a2c4e82f0e35efbf28f5cf3bed0c0c1b517a7c327a25226",
      "reproduced": ["rtmr1", "rtmr2", "rtmr3"]},
+    {"id": "tee-vm-2026-10-11", "status": "observed", "first_seen": "2026-11-02",
+     "mrtd": "261ce538b435e2d0e85fc97e254bc99154c507b7a8e13d59b69f8532384f1d0bfaadfddf3fccc6e0a411203840bbee8d",
+     "rtmr1": "d3a862ff47357f374fc72c7f02a480a13790d1805e24aaa8de1f03994256625ce0f593ae35ea8f0c24d09f7df36cb0ed",
+     "rtmr2": "e1de99043052f3e1ab5a4463d3310b5680e851631adf10e071b15cbd8b4d664ea435b0ec33e7f18e908dda60734056f7",
+     "rtmr3": "9617be835beac8c62093a9db424f015f3e12651235d0101c112729e7225b7a70836a184dee0b45f28cd190f1871afe6e",
+     "reproduced": ["rtmr1", "rtmr2", "rtmr3"]},
 ]
 # The client accepts these Intel TCB statuses (inferroute_local/confidential/attest_intel.py ACCEPTED_TCB);
 # the row names the status it found so a reader can apply a stricter rule.

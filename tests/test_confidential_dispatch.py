@@ -137,7 +137,7 @@ def test_pi_launch_forwards_the_harness_header_pins_and_keeps_its_session_tag(tm
     monkeypatch.setattr("inferroute_cli.launch._record_launch", lambda *a, **k: None)
     monkeypatch.setattr("inferroute_cli.lane.announce", lambda *a, **k: None)
     seen = {}
-    monkeypatch.setattr("os.execve", lambda b, argv, env: seen.update(env=env))
+    monkeypatch.setattr("os.execvpe", lambda b, argv, env: seen.update(env=env))
     creds = type("C", (), {"is_valid": True, "api_url": "https://api.inferroute.ai", "api_key": "k"})()
     launch.launch_agent_plain("pi", "kimi-k3", creds, why="t")
     h = json.loads(open(seen["env"]["PI_CODING_AGENT_DIR"] + "/models.json").read())["providers"]["inferroute"]["headers"]

@@ -64,7 +64,7 @@ def _cc_set(monkeypatch):
 
 def _pi_set(monkeypatch):
     seen = {}
-    monkeypatch.setattr("os.execve", lambda b, a, env: seen.update(env=env))
+    monkeypatch.setattr("os.execvpe", lambda b, a, env: seen.update(env=env))
     launch.launch_agent_plain("pi", "kimi-k3", _creds(), why="t")
     prov = json.loads(Path(seen["env"]["PI_CODING_AGENT_DIR"], "models.json").read_text())["providers"]["inferroute"]
     return {k.lower(): v for k, v in prov["headers"].items()}

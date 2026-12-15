@@ -196,9 +196,9 @@ def test_statusline_backs_off_when_user_has_statusline(monkeypatch, tmp_path):
 # --- `ir --resume` like `claude --resume`: reuse the last model, no picker ---
 # `claude --resume` never asks which model to use. To match that, ir remembers the
 # model of each launch (launch._persist_last_model) and `ir --resume` reuses it
-# (main._is_resume + launch.last_model) instead of popping the model picker.
+# (readable_gate.is_resume + launch.last_model) instead of popping the model picker.
 from inferroute_cli.launch import _persist_last_model, last_model
-from inferroute_cli.main import _is_resume
+from inferroute_cli.readable_gate import is_resume as _is_resume
 
 
 def test_last_model_roundtrip(monkeypatch, tmp_path):

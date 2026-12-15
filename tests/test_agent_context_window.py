@@ -120,7 +120,7 @@ def test_the_regular_lane_pi_launch_declares_the_served_window(monkeypatch, tmp_
     def fake_execve(binary, argv, env):
         captured["dir"] = env["PI_CODING_AGENT_DIR"]
         raise SystemExit(0)
-    monkeypatch.setattr(os, "execve", fake_execve)
+    monkeypatch.setattr(os, "execvpe", fake_execve)
     monkeypatch.setattr(launch, "_persist_session_link", lambda *a, **k: None)
     monkeypatch.setattr(launch, "_persist_last_model", lambda *a, **k: None)
     monkeypatch.setattr(launch, "_record_launch", lambda *a, **k: None)

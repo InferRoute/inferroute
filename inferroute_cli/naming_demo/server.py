@@ -31,8 +31,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path.home() / ".local/share/naming-demo/runs"
-MODEL = "kimi-k2.6"  # 13 Nov 21:00Z: kimi-k3 slowed (both legs past 45 s in 2 of 4 runs); k2.6 7-11 s, ~5x cheaper
-NO_EFFORT_FIELD = {"kimi-k2.6"}
+MODEL = "kimi-k3"  # kimi-k2.6 until Dec 2026, when the provider withdrew it
 SHORTLIST = 16
 SHOW = 10
 
@@ -201,7 +200,7 @@ def country_endings(raw: str, opener=urllib.request.urlopen) -> list | None:
 
 
 # ---------------------------------------------------------------- AI lane
-BACKUP = "kimi-k3"  # a different model and pool, so the backup is real diversity (deepseek-v4-flash: provider at capacity)
+BACKUP = "glm-5.1"  # a different model and pool, so the backup is real diversity; 15 Dec: 5-19 s for 45 names (glm-5.2 15-31 s)
 CREDIT = {"out_since": 0.0}  # set by a 402 from the proxy, cleared by the next successful call; shown on /health
 _HEDGE = cf.ThreadPoolExecutor(16)  # the language check alone can hold 8 (4 batches x 2 models)
 
@@ -210,14 +209,10 @@ def _call(model: str, prompt: str, max_tokens: int, timeout: float) -> tuple[str
     from inferroute_cli import config
     c = config.load()
     # Reasoning off: with it on, every model on the lane spends 60-100 s thinking (measured 12 Nov); off, 3.5-8 s.
-    # deepseek honours reasoning.enabled; kimi honours reasoning_effort / chat_template_kwargs.
+    # kimi-k3 and glm-5.1 both accept all three fields and then think 0 tokens (measured 15 Dec, 6 calls each).
     body = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": max_tokens,
             "reasoning": {"enabled": False}, "reasoning_effort": "none",
             "chat_template_kwargs": {"thinking": False, "enable_thinking": False}}
-    if model in NO_EFFORT_FIELD:
-        # its server rejects reasoning_effort "none" (only low/medium/high; relay fix #146 not live); thinking stays
-        # off through chat_template_kwargs alone, measured 13 Nov: 7-11 s, 45 names
-        body.pop("reasoning_effort"); body.pop("reasoning")
     req = urllib.request.Request(c.api_url + "/v1/chat/completions", data=json.dumps(body).encode(),
                                  headers={"Authorization": "Bearer " + c.api_key, "Content-Type": "application/json",
                                           # names this caller in the relay's index (director, 13 Nov: per-caller failure rates)

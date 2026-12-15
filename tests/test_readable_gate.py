@@ -376,6 +376,17 @@ def test_the_goose_app_does_not_open_readable_on_sealed_history(w, desktop, caps
             "which can read it. Continue? [y/N]") in capsys.readouterr().err
 
 
+def test_the_goose_app_is_sealed_only_if_it_was_pointed_at_the_sealed_daemon(w):
+    seen = []
+    w.mp.setattr(cowork, "_ensure_desktop", lambda **k: "Goose")
+    w.mp.setattr(cowork, "_launch_desktop", lambda app, env, **k: seen.append(k["sealed"]) or True)
+    w.mp.setattr(cowork, "_sealed_endpoint", lambda: ("http://127.0.0.1:9", "t"))
+    for host in ("http://127.0.0.1:9", "https://api.inferroute.ai"):   # the second: the daemon came up just after
+        w.mp.setattr(cowork, "configure", lambda creds, model=None, h=host: h)
+        cowork.cmd_cowork([])
+    assert seen == [True, False]
+
+
 # ── nothing else starts an agent ─────────────────────────────────────────────
 
 # Every function that starts a program, and what it starts. The only agents are in readable_gate and in the sealed

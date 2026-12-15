@@ -297,7 +297,8 @@ def cmd_cowork(rest: list[str]) -> int:
     # is the real blocker, not a placeholder: a sealed session's local endpoint is bound to THIS process,
     # and the desktop app outlives it. Until that changes, everyday work here is on the readable lane.
     from . import lane as lane_mod
-    sealed = bool(_sealed_endpoint())
+    # Judged by the address just written: a daemon that came up after that did not change what goose will use.
+    sealed = (_sealed_endpoint() or ("",))[0] == host
     if sealed:
         print("  🔒 Sealed: goose is pointed at the confidential daemon on this machine.")
         print("     `ir confidential daemon status` shows whether it has actually carried anything.")

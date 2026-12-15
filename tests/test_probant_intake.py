@@ -138,7 +138,7 @@ def test_a_reading_session_gets_the_proposal_tool_and_no_search_tool(home, monke
     from inferroute_cli import models as M, pi_attested as PA
     ident = I.stage(DOC, "report")["id"]
     env = {"IR_INTAKE_DIR": str(I.path_of(ident))}
-    argv = PA.env_argv("pi", env, [], base_url="http://127.0.0.1:1", api_key="k", alias=M.get("kimi-k2.6"),
+    argv = PA.env_argv("pi", env, [], base_url="http://127.0.0.1:1", api_key="k", alias=M.get("glm-5.1"),
                        upstream_name="u", search_endpoint="http://127.0.0.1:2")   # offered, and still not used
     tools = argv[argv.index("--tools") + 1].split(",")
     assert "propose_matter" in tools
@@ -150,7 +150,7 @@ def test_a_reading_session_gets_the_proposal_tool_and_no_search_tool(home, monke
     assert env["IR_CONTRACT_SHA"] == hashlib.sha256(prompt.encode()).hexdigest()
     # Without a document, nothing of intake is left behind for the next session to inherit.
     plain: dict = {"IR_INTAKE_OUT": "/stale"}
-    PA.env_argv("pi", plain, [], base_url="http://127.0.0.1:1", api_key="k", alias=M.get("kimi-k2.6"),
+    PA.env_argv("pi", plain, [], base_url="http://127.0.0.1:1", api_key="k", alias=M.get("glm-5.1"),
                 upstream_name="u", search_endpoint="http://127.0.0.1:2")
     assert "IR_INTAKE_OUT" not in plain
     assert "propose_matter" not in plain["IR_ATTESTED_TOOLS"]

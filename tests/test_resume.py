@@ -8,6 +8,8 @@ annotating them with model/cost — is.
 import json
 import os
 
+import pytest
+
 from inferroute_cli import resume
 
 
@@ -153,7 +155,8 @@ def test_a_confidential_session_resumes_on_the_confidential_lane(tmp_path, monke
     monkeypatch.setattr(resume, "_launch", lambda *a, **k: (plain.__setitem__("hit", True), 0)[1])
     rc = resume.handle(["--resume", "sess-1", "--verbose"])
     assert rc == 0 and "hit" not in plain
-    assert called["args"] == ["--model", "kimi-k2.6", "--verbose", "--resume", "sess-1"]
+    # the id's case depends on whether the cached catalog still lists this withdrawn model
+    assert [a.lower() for a in called["args"]] == ["--model", "kimi-k2.6", "--verbose", "--resume", "sess-1"]
 
 
 def test_confidential_status_line_names_the_lane_and_shows_live_privacy_figures(tmp_path):
@@ -196,7 +199,7 @@ def _resume_with_no_index(monkeypatch, model="Kimi-K2.6"):
     write errors), unsigned, and outside INFERROUTE_HOME, so this is an ordinary state, not an exotic one."""
     from inferroute_cli import resume, launch, confidential
     monkeypatch.setattr(launch, "launch_index", lambda: {})
-    monkeypatch.setattr(resume, "_transcript_model", lambda *a, **k: model)
+    monkeypatch.setattr(resume, "_transcript_models", lambda *a, **k: [model] if isinstance(model, str) else list(model))
     seen = {}
     monkeypatch.setattr(confidential, "launch", lambda args: (seen.__setitem__("confidential", args), 0)[1])
     monkeypatch.setattr(resume, "_launch", lambda *a, **k: (seen.__setitem__("standard", True), 0)[1])
@@ -211,7 +214,7 @@ def test_a_resume_with_no_recorded_lane_does_not_silently_drop_to_plaintext(tmp_
     rc = resume.handle(["--resume", "sess-9"])
     assert rc == 0
     assert "standard" not in seen, "it fell to the plaintext lane with no record either way"
-    assert seen["confidential"][:2] == ["--model", "kimi-k2.6"]
+    assert [a.lower() for a in seen["confidential"][:2]] == ["--model", "kimi-k2.6"]
     assert "lane was not recorded" in capsys.readouterr().err
 
 
@@ -229,6 +232,45 @@ def test_a_model_that_is_not_enclave_backed_resumes_as_before(tmp_path, monkeypa
     assert rc == 0 and "confidential" not in seen and seen.get("standard")
 
 
+def test_claude_codes_own_error_lines_are_not_a_model(tmp_path, monkeypatch):
+    """Dec 2026: 81 of 431 sealed transcripts on one machine read back as `<synthetic>`, the name Claude Code gives
+    its own error lines. With the index row gone, those went to the lane InferRoute can read."""
+    from inferroute_cli import resume
+    cwd, proj = _setup(tmp_path, monkeypatch)
+    _write_transcript(proj, "s", model="Kimi-K3")
+    with (proj / "s.jsonl").open("a") as f:
+        f.write("\n" * 300)  # past the menu's 200-line prefix: the lane is decided on the whole file
+        f.write(json.dumps({"type": "assistant", "message": {"model": "minimax-m3"}}) + "\n")
+        f.write(json.dumps({"type": "assistant", "message": {"model": "<synthetic>"}}) + "\n")
+    assert resume._transcript_models("s", cwd) == ["Kimi-K3", "minimax-m3"]
+    _write_transcript(proj, "t", model="<synthetic>")
+    assert resume._transcript_models("t", cwd) == [] and resume._read_meta(proj / "t.jsonl")["model"] is None
+
+
+def test_an_unrecorded_lane_fails_closed(tmp_path, monkeypatch, capsys):
+    from inferroute_cli import confidential, launch
+    monkeypatch.setattr(launch, "last_model", lambda: "claude-sonnet-5")  # another session's: must not decide
+    for named, expect in (([], confidential.DEFAULT_MODEL),                 # nothing readable
+                          (["kimi-k3", "claude-sonnet-5"], "kimi-k3"),      # one sealed turn is enough
+                          (["glm-5.1 [confidential]"], "glm-5.1")):         # the name the sealed lane shows
+        resume, seen = _resume_with_no_index(monkeypatch, model=named)
+        assert resume.handle(["--resume", "sess-9"]) == 0
+        assert "standard" not in seen and seen["confidential"][:2] == ["--model", expect], named
+        assert "lane was not recorded" in capsys.readouterr().err
+    # switching such a session to a readable model is refused by the sealed lane, not done quietly
+    resume, seen = _resume_with_no_index(monkeypatch, model=["kimi-k3"])
+    resume.handle(["--resume", "sess-9"], model_override="minimax-m3")
+    assert "standard" not in seen and seen["confidential"][:2] == ["--model", "minimax-m3"]
+
+
+def test_an_error_while_asking_about_the_model_means_sealed(monkeypatch):
+    from inferroute_cli import main, resume
+    def boom(_m):
+        raise RuntimeError("catalog unreadable")
+    monkeypatch.setattr(main, "_is_confidential_model", boom)
+    assert resume._enclave_backed("anything") is True
+
+
 def test_the_fallback_path_does_not_take_the_plaintext_lane_in_silence(tmp_path, monkeypatch, capsys):
     """`_fallback` sits UPSTREAM of handle's lane reasoning and consulted no model at all, so `ir -c`
     with nothing to resume — or any resume with no terminal (piped, CI, or run from inside another
@@ -239,16 +281,40 @@ def test_the_fallback_path_does_not_take_the_plaintext_lane_in_silence(tmp_path,
     monkeypatch.setattr(confidential, "launch", lambda args: (seen.__setitem__("confidential", args), 0)[1])
     monkeypatch.setattr(resume, "_launch", lambda *a, **k: (seen.__setitem__("standard", True), 0)[1])
     assert resume._fallback(["--resume"]) == 0
-    assert "standard" not in seen and seen["confidential"][:2] == ["--model", "kimi-k2.6"]
+    assert "standard" not in seen and [a.lower() for a in seen["confidential"][:2]] == ["--model", "kimi-k2.6"]
     assert "confidential session" in capsys.readouterr().err
 
 
-def test_the_fallback_still_honours_plain_and_non_enclave_models(tmp_path, monkeypatch):
+def test_the_fallback_still_honours_plain(tmp_path, monkeypatch):
     from inferroute_cli import resume, launch, confidential
     monkeypatch.setattr(confidential, "launch", lambda args: 0)
-    for model, plain in (("Kimi-K2.6", True), ("claude-sonnet-5", False)):
+    for model in ("Kimi-K2.6", "claude-sonnet-5"):
         monkeypatch.setattr(launch, "last_model", lambda m=model: m)
         seen = {}
         monkeypatch.setattr(resume, "_launch", lambda *a, **k: (seen.__setitem__("standard", True), 0)[1])
-        assert resume._fallback(["--resume"], plain) == 0
-        assert seen.get("standard"), (model, plain)
+        assert resume._fallback(["--resume"], True) == 0
+        assert seen.get("standard"), model
+
+
+def test_a_resume_we_cannot_identify_never_takes_the_readable_lane(tmp_path, monkeypatch, capsys):
+    """15 Dec 2026, privacy review: `ir -c` found no transcript folder, took the last-used model, and handed `-c` to
+    Claude Code on the standard lane, which then continued whatever session it found, sealed or not."""
+    from inferroute_cli import choose, confidential, launch
+    monkeypatch.setattr(choose, "run", lambda *a, **k: pytest.fail("the picker was opened with a resume flag"))
+    for last, override, expect in (("minimax-m3", None, confidential.DEFAULT_MODEL), (None, None, confidential.DEFAULT_MODEL),
+                                   ("Kimi-K3", None, "kimi-k3"), ("kimi-k3", "minimax-m3", "minimax-m3")):
+        resume, seen = _resume_with_no_index(monkeypatch)
+        monkeypatch.setattr(resume, "newest", lambda *a: None)
+        monkeypatch.setattr(launch, "last_model", lambda m=last: m)
+        assert resume.handle(["-c"], model_override=override) == 1 and not seen, (last, override)
+        assert "--plain" in capsys.readouterr().err
+        assert resume.handle(["--resume"], model_override=override) == 0   # no terminal here, so no menu
+        assert "standard" not in seen and seen["confidential"][:2] == ["--model", expect], (last, override)
+        assert "--plain" in capsys.readouterr().err
+
+
+def test_the_transcript_folder_is_named_as_claude_code_names_it(tmp_path, monkeypatch):
+    from inferroute_cli import resume
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    for cwd in ("/home/u/my.case", "/home/u/my_case", "/home/u/my case"):
+        assert resume._project_dir(cwd) == tmp_path / ".claude" / "projects" / "-home-u-my-case", cwd

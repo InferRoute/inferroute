@@ -1161,6 +1161,7 @@ def test_the_audit_pack_is_made_from_the_record_this_page_proved_never_a_path_it
     monkeypatch.setattr(probant_export, "write_audit_pack", lambda d: made.append(str(d)) or Path("/tmp/audit-pack-x"))
     from inferroute_cli import probant_audit_results
     monkeypatch.setattr(probant_audit_results, "identity", lambda _: {"manifest_sha256": "m", "evidence_list_sha256": "e"})
+    monkeypatch.setattr(W, "audit_ir_allowed", lambda: True)
     b, c = client
     # Offered from the start (Henry, 20 Sep: "integrate this audit thing in the chat page"), so with nothing
     # exported yet it writes the record first — one click, not a sequence the professional must know.
@@ -1173,7 +1174,7 @@ def test_the_audit_pack_is_made_from_the_record_this_page_proved_never_a_path_it
     # `ir` reads a bare first word as a subcommand, so its command starts with a flag; an enclave-backed model.
     # --plain since 24 Sep: the pack carries no client words, so there is nothing to seal and
     # the sealed lane would only put a proof card and a keypress before the auditor's work.
-    assert " --plain --model kimi-k2.6 " in r["ir"] and shlex.split(r["ir"])[1].endswith("ir") and "x-inferroute-no-compress: 1" in r["ir"] and r["claude"].startswith("claude ")
+    assert " --plain --model kimi-k3 " in r["ir"] and shlex.split(r["ir"])[1].endswith("ir") and "x-inferroute-no-compress: 1" in r["ir"] and r["claude"].startswith("claude ")
     # Quoted with shlex, not wrapped in double quotes by hand: the prompt is a literal argument, and a
     # hand-rolled quote breaks the day it contains a " or a $.
     import shlex as _shlex
@@ -1339,6 +1340,46 @@ def test_codex_launch_uses_the_server_command_and_refuses_injected_commands(clie
     monkeypatch.setattr(shutil, "which", lambda _, **kw: None)
     assert c.post("/api/audit-launch", json={"agent": "codex"}).status_code == 409
     assert len(scripts) == len(opened) == 1
+
+
+def test_the_inferroute_audit_is_offered_only_to_a_key_that_can_run_it(client, tmp_path, monkeypatch):
+    """15 Dec: the relay answers 403 to an Anteriora-only key on the standard lane, where `ir --plain` runs, so the
+    choice opened a terminal that could only fail. Unknown counts as no; Claude and Codex are always there."""
+    import httpx
+    from types import SimpleNamespace
+    from inferroute_cli import config, probant_export as E
+    answer, asked = {}, []
+
+    def get(url, **kw):
+        asked.append(url)
+        if isinstance(answer["is"], Exception):
+            raise answer["is"]
+        return SimpleNamespace(status_code=answer["is"])
+    monkeypatch.setattr(httpx, "get", get)
+    assert W.audit_ir_allowed() is False and not asked, "no key: nothing to ask"
+    monkeypatch.setattr(config, "load", lambda: config.Credentials(api_url="https://api.example/", api_key="k"))
+    for said, allowed in ((200, True), (403, False), (401, False), (404, False), (500, False),
+                          (httpx.ConnectError("down"), False)):
+        answer["is"] = said
+        assert W.audit_ir_allowed() is allowed, said
+    assert set(asked) == {"https://api.example/v1/usage"}
+
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    (pack / "MANIFEST.json").write_text("{}")
+    (pack / "SHA256SUMS").write_text("")
+    monkeypatch.setattr(E, "write_audit_pack", lambda _: pack)
+    opened = []
+    monkeypatch.setattr(W, "terminal_argv", lambda script: opened.append(script) or ["true"])
+    _, c = client
+    answer["is"] = 403
+    r = c.post("/api/audit-pack", json={}).json()
+    assert r["ir"] is None and r["claude"] and r["codex"]
+    opened.clear()
+    refused = c.post("/api/audit-launch", json={"agent": "ir"})
+    assert refused.status_code == 409 and "Claude or Codex" in refused.json()["error"] and not opened
+    answer["is"] = 200
+    assert " --plain " in c.post("/api/audit-pack", json={}).json()["ir"]
 
 
 def test_the_audit_runs_on_the_standard_lane_because_the_pack_holds_no_client_words():
@@ -2907,7 +2948,7 @@ def test_fallback_puts_the_more_accurate_model_before_the_faster_one():
     from inferroute_cli import confidential as C
     from inferroute_local.confidential import availability as A
     order = list(C.FALLBACK_MODELS)
-    assert order.index("glm-5.2") < order.index("kimi-k2.6")
+    assert order.index("glm-5.2") < order.index("glm-5.1") and "kimi-k2.6" not in order
     assert A.capability_of("kimi-k3") > A.capability_of("glm-5.2") > A.capability_of("kimi-k2.6")
 
 

@@ -72,16 +72,9 @@ def _write_merged(path: Path, updates: dict, *, secret: bool) -> None:
 
 # ── resolution ───────────────────────────────────────────────────────────────
 def _default_model() -> str:
-    """A balanced model InferRoute serves. Mirrors the `ir` default agent model."""
-    try:
-        from . import models
-
-        alias = models.get("kimi-k2.6")
-        if alias is not None:
-            return alias.short
-    except Exception:
-        pass
-    return "kimi-k2.6"
+    """The `ir` default model."""
+    from .confidential import DEFAULT_MODEL
+    return DEFAULT_MODEL
 
 
 def _sealed_endpoint() -> tuple[str, str] | None:

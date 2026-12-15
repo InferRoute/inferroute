@@ -989,7 +989,8 @@ def launch_agent_plain(agent: str, model_id: str, creds: Credentials, extra_args
         sys.exit(2)
     alias = models.get(model_id)
     if alias is None:
-        sys.stderr.write(f"\n  `{model_id}` is not a known model short name (see `ir help`).\n\n")
+        why = "is no longer available" if _lane.retired(model_id) else "is not a known model short name"
+        sys.stderr.write(f"\n  `{model_id}` {why} (see `ir help`).\n\n")
         sys.exit(2)
     session_id = _new_session_id()
     env = os.environ.copy()

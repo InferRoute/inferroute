@@ -13,10 +13,10 @@ receipt this document describes; nothing on screen can be stronger than what is 
 ir                                      # picker → enclave-backed picks open confidentially (the default)
 ir --model glm-5.2                      # confidential by default for enclave-backed models
 ir --model glm-5.2 --plain              # opt out: the standard lane, and it says so
-ir pi --model kimi-k2.6                 # Pi on the confidential lane (native OpenAI dialect, no translation)
+ir pi --model glm-5.1                   # Pi on the confidential lane (native OpenAI dialect, no translation)
 ir opencode run "…"                     # OpenCode, same
 ir goose                                # Goose, same
-ir openhands --model kimi-k2.6          # OpenHands (LiteLLM; sealed-only, no plaintext fallback)
+ir openhands --model glm-5.1            # OpenHands (LiteLLM; sealed-only, no plaintext fallback)
 ir codewhale --model glm-5.2            # CodeWhale, same
 ir cline                                # Cline: prints its settings values + installs the guard
 ir confidential daemon start            # a sealed session that outlives the command
@@ -26,8 +26,8 @@ ir confidential card                    # export the last panel as an SVG card
 ir confidential models                  # models that can run confidentially
 ```
 
-Inside Claude Code the model reads `kimi-k2.6 [confidential]` and the status line at the bottom
-stays pinned for the whole session: `🔒 confidential · kimi-k2.6 · enclave verified 01:04Z · 391 KB sealed here · 0 B in the clear`
+Inside Claude Code the model reads `glm-5.1 [confidential]` and the status line at the bottom
+stays pinned for the whole session: `🔒 confidential · glm-5.1 · enclave verified 01:04Z · 391 KB sealed here · 0 B in the clear`
 (the figures come from the receipt, which the session rewrites after every turn). Without `--model`
 the usual picker opens, narrowed to enclave-capable models; before Claude Code takes the screen the
 panel waits for Enter (or 20 s).

@@ -102,7 +102,7 @@ def test_the_new_agents_refuse_the_readable_lane_rather_than_taking_it(cmd, caps
     assert M.main([cmd]) == 2
     err = capsys.readouterr().err
     assert "confidential lane only" in err
-    assert "kimi-k2.6" in err, "a refusal must name what DOES work"
+    assert "glm-5.1" in err and "kimi-k2.6" not in err, "a refusal must name what DOES work"
 
 
 @pytest.mark.parametrize("cmd", ["openhands", "codewhale"])

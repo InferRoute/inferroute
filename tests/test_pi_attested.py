@@ -356,7 +356,7 @@ def test_a_probant_session_keeps_no_transcript_and_offers_no_resume(tmp_path, us
     # transcript it resumes from was a plain-text copy of the disclosure. Probant runs Pi with --no-session.
     from inferroute_cli import pi_attested as P, models as M
     monkeypatch.setenv("INFERROUTE_HOME", str(tmp_path / "irhome"))
-    alias = M.get("kimi-k2.6")
+    alias = M.get("glm-5.1")
     env = {"IR_PROBANT_SURFACE": "terminal"}
     argv = P.env_argv("pi", env, [], base_url="http://127.0.0.1:1", api_key="k", alias=alias, upstream_name="u")
     assert "--no-session" in argv
@@ -369,7 +369,7 @@ def test_marks_and_next_steps_come_only_with_search_and_are_allowlisted(tmp_path
     # does not list would silently never run.
     from inferroute_cli import pi_attested as P, models as M
     monkeypatch.setenv("INFERROUTE_HOME", str(tmp_path / "irhome"))
-    alias = M.get("kimi-k2.6")
+    alias = M.get("glm-5.1")
     env: dict = {}
     argv = P.env_argv("pi", env, [], base_url="http://127.0.0.1:1", api_key="k", alias=alias, upstream_name="u",
                       search_endpoint="http://127.0.0.1:2")
@@ -602,7 +602,7 @@ def test_the_launcher_hands_the_matters_earlier_documents_to_the_extension(tmp_p
     rec = tmp_path / "rec"
     rec.mkdir()
     (rec / "s.searches.jsonl").write_text(json.dumps({"result": {"hits": [{"key": "EP-7-A1", "title": "Sealed replay"}]}}) + "\n")
-    alias = M.get("kimi-k2.6")
+    alias = M.get("glm-5.1")
     env = {"IR_MATTER_RECORD_DIR": str(rec)}
     PA.env_argv("pi", env, [], base_url="http://127.0.0.1:1", api_key="k", alias=alias, upstream_name="u",
                 search_endpoint="http://127.0.0.1:2")

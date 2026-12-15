@@ -421,6 +421,23 @@ def audit_ir_path() -> Optional[str]:
     return "ir" if shutil.which("ir", path=agent_search_path()) else None
 
 
+def audit_ir_allowed() -> bool:
+    """Whether this computer's key may run the InferRoute audit. `ir --plain` is the standard lane, and the relay
+    refuses an Anteriora-only key everywhere but the sealed lane (403), so for that key the choice cannot work.
+    GET /v1/usage sits behind the same refusal, costs nothing and carries no content: 200 means allowed. Any other
+    answer, or none, means the choice is not offered; Claude and Codex do not use InferRoute and always are."""
+    import httpx
+    from . import config
+    creds = config.load()
+    if not creds.is_valid:
+        return False
+    try:
+        return httpx.get(f"{creds.api_url.rstrip('/')}/v1/usage", timeout=5.0,
+                         headers={"Authorization": f"Bearer {creds.api_key}"}).status_code == 200
+    except (httpx.HTTPError, httpx.InvalidURL):
+        return False
+
+
 def can_open_terminal() -> bool:
     """Whether this computer has a terminal to open. The page asks before offering the button, for the same
     reason the deep-search button asks about the search machine: an action that cannot work should not be
@@ -1702,11 +1719,12 @@ class Bridge:
             proved["pack_identity"] = pack_identity
             proved.pop("restore_error", None)
             probant_audit_results.remember(bridge.records_dir, pack, Path(proved["path"]))
+            ir_allowed = await asyncio.to_thread(audit_ir_allowed)
             return {"ok": True, "path": str(pack), "prompt": prompt, "pack_identity": pack_identity,
                     "can_launch": can_open_terminal(),
                     "claude": probant_export.audit_command("claude"),
                     "codex": probant_export.audit_command("codex"),
-                    "ir": probant_export.audit_command("ir", ir_path=audit_ir_path() or "ir")}
+                    "ir": probant_export.audit_command("ir", ir_path=audit_ir_path() or "ir") if ir_allowed else None}
 
         @app.get("/api/audit-results")
         async def audit_results():
@@ -1740,6 +1758,8 @@ class Bridge:
             pack = proved.get("pack")
             if not pack or not Path(pack).is_dir():
                 return JSONResponse({"error": "prepare the audit pack first"}, status_code=409)
+            if agent == "ir" and not await asyncio.to_thread(audit_ir_allowed):
+                return JSONResponse({"error": "Your key can't run this audit. Choose Claude or Codex."}, status_code=409)
             import shutil
             ir_path = audit_ir_path() if agent == "ir" else None
             if (ir_path is None) if agent == "ir" else (not audit_agent_on_path(agent)):

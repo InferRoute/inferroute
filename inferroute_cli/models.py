@@ -71,9 +71,12 @@ def _bundled_rows() -> list[dict] | None:
 
 def _rows() -> list[dict]:
     """Catalog rows: the user's fresh cache (backend) if present, else the bundled
-    snapshot. Empty only if both are missing (shouldn't happen — snapshot ships)."""
-    from . import catalog
-    return catalog.load() or _bundled_rows() or []
+    snapshot. Empty only if both are missing (shouldn't happen — snapshot ships).
+    Withdrawn models are dropped HERE, for every list at once: the server, or a cache of it, may still
+    list them. Resuming a session that ran on one does not need the row (`lane.retired`)."""
+    from . import catalog, lane
+    return [m for m in catalog.load() or _bundled_rows() or []
+            if isinstance(m, dict) and not (lane.retired(m.get("short")) or lane.retired(m.get("model_id")))]
 
 
 def _to_alias(m: dict) -> ModelAlias:

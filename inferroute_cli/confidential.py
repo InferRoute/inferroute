@@ -1,6 +1,6 @@
 """`ir --confidential` and `ir confidential …` — the confidential lane.
 
-    ir --confidential [--model kimi-k2.6] [claude flags]   verify an enclave, pin it, launch
+    ir --confidential [--model glm-5.1] [claude flags]     verify an enclave, pin it, launch
     ir confidential show                                   re-print the last session's panel
     ir confidential card [--svg PATH]                      export the last session's panel as an SVG card
     ir confidential models                                 which models can run confidentially
@@ -19,7 +19,8 @@ import socket
 import sys
 from pathlib import Path
 
-DEFAULT_MODEL = "kimi-k2.6"
+# THE InferRoute default, read by integrate, cowork and the `ir add` hint. Anteriora has its own, PROBANT_MODEL.
+DEFAULT_MODEL = "glm-5.1"  # was kimi-k2.6, withdrawn by the carrier 11-12 Dec 2026; the closest in price
 
 # PROBANT runs its own default. Measured 2026-09-30, per-model eligibility on this device:
 #   kimi-k2.6  12 instances → 1 eligible      kimi-k3            4 → 3
@@ -38,8 +39,8 @@ PROBANT_MODEL = "kimi-k3"
 # would send a client's disclosure to a machine nobody attested, which is the one thing the product
 # exists to prevent. And it is never silent — the model that actually answered is announced, because a
 # record whose reader assumes the preferred model ran is a record that misleads.
-# glm-5.2 before kimi-k2.6 (20 Oct): measured more accurate on drafting from code; see _CAPABILITY_FALLBACK.
-FALLBACK_MODELS = ("kimi-k3", "glm-5.2", "kimi-k2.6", "glm-5.1", "deepseek-v4-flash")
+# kimi-k2.6 and deepseek-v4-flash left the chain in Dec 2026: the carrier withdrew both.
+FALLBACK_MODELS = ("kimi-k3", "glm-5.2", "glm-5.1")
 
 
 # ── competing provider routes ─────────────────────────────────────────────────────────────────────
@@ -445,8 +446,13 @@ def _need_extra():
 def _resolve_model(short: str | None):
     from . import models as models_mod
     short = short or DEFAULT_MODEL
-    alias = models_mod.get(short)
     from . import lane as lane_mod
+    if lane_mod.retired(short):
+        # An old session resumes on the model it ran on, which is gone. Stay sealed, change model, say so.
+        sys.stderr.write(f"\n  `{short}` is no longer available; using {DEFAULT_MODEL} instead "
+                         "(still the confidential lane).\n\n")
+        short = DEFAULT_MODEL
+    alias = models_mod.get(short)
     if alias is None or not lane_mod.enclave_backed(short):
         tee = [a.short for a in models_mod.all_aliases() if lane_mod.enclave_backed(a.short)]
         sys.stderr.write(f"\n  `{short}` cannot run confidentially. Models that can: {', '.join(tee) or '(none in catalog)'}\n\n")

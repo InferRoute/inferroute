@@ -12,12 +12,13 @@ Design: future-tasks-impl-plan.md §5b. The agent itself runs on a tier-2 model
 from __future__ import annotations
 
 from . import config, models
+from .confidential import DEFAULT_MODEL
 from .launch import launch_through_inferroute
 
 # The model the integration agent runs on. Tier-2 (cheap) by deliberate choice —
 # this is a bounded code task, and running onboarding on our own cheap backend
 # is the dogfood. Override with `ir integrate-deferral-gate --model glm-5.2`.
-DEFAULT_AGENT_MODEL = "kimi-k2.6"
+DEFAULT_AGENT_MODEL = DEFAULT_MODEL
 
 
 def _build_prompt(api_url: str) -> str:

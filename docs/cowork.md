@@ -63,7 +63,7 @@ If you'd rather not use `ir goose-cowork`, point any goose install at InferRoute
 ```yaml
 # ~/.config/goose/config.yaml
 GOOSE_PROVIDER: anthropic
-GOOSE_MODEL: moonshotai/Kimi-K2.6-TEE      # any model from /v1/models
+GOOSE_MODEL: glm-5.1                       # any model from /v1/models
 ANTHROPIC_HOST: https://api.inferroute.ai  # or http://localhost:5005 to record locally
 ```
 

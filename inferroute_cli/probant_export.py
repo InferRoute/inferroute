@@ -1852,7 +1852,7 @@ def verify_bundle(bundle_dir: str, extra_args: Optional[List[str]] = None) -> in
 WITHHELD_FIELDS = ("query_text", "result", "text")
 
 AUDIT_PROMPT = "Read AUDIT.md in this folder and do what it says."
-AUDIT_IR_MODEL = "kimi-k2.6"
+AUDIT_IR_MODEL = "kimi-k3"
 # An auditor must read the evidence as it is. The InferRoute service shortens large tool output on the way to
 # the model unless a request says not to; this header says not to. (Found 2026-10-04: 64 of 70 turns of one audit
 # run had compression applied. The service honours exactly "1".)

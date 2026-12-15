@@ -91,4 +91,13 @@ for (const canLaunch of [true, false]) {
   assert.equal(!!run, canLaunch);
   if (run) {await run.fire("click"); assert.equal(calls.at(-1).body.agent, "codex");}
 }
+for (const ir of ["ir 'audit'", null]) {       // no command from the server: the choice is not shown
+  const controls = harness(async (path) => path === "/api/audit-pack"
+    ? {path: "/tmp/pack", pack_identity: pack, claude: "claude 'audit'", codex: "codex 'audit'", ir, can_launch: true} : result);
+  const panel = new Element("div", "");
+  controls.auditOffer(panel);
+  await all(panel).find(e => e.tag === "button").fire("click");
+  assert.deepEqual(all(panel).filter(e => e.tag === "option").map(e => e.textContent),
+    ir ? ["Claude", "Codex", "InferRoute"] : ["Claude", "Codex"]);
+}
 console.log("PASS: attributed claim lights, limits, text safety, stale-result refusal, Codex selection and terminal fallback");

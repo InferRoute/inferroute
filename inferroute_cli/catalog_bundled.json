@@ -35,28 +35,6 @@
       "_ref_key": "minimax/minimax-m3"
     },
     {
-      "short": "kimi-k2.6",
-      "model_id": "Kimi-K2.6",
-      "label": "Kimi K2.6 — strong reasoning, thinks before acting",
-      "standard": {
-        "input": 0.44,
-        "cached": 0.089,
-        "output": 2.4
-      },
-      "economy": {
-        "input": 0.19,
-        "cached": 0.039,
-        "output": 1.4
-      },
-      "picker": {
-        "name": "Kimi K2.6",
-        "desc": "strong reasoning, thinks before acting",
-        "badge": "BALANCED",
-        "accent": "blue"
-      },
-      "enclave": true
-    },
-    {
       "short": "kimi-k3",
       "model_id": "Kimi-K3",
       "label": "Kimi K3 — next-gen Moonshot flagship, 1M context",
@@ -75,31 +53,6 @@
         "desc": "next-gen Moonshot flagship, 1M context",
         "badge": "PREMIUM",
         "accent": "blue"
-      },
-      "enclave": true
-    },
-    {
-      "short": "deepseek-v4-flash",
-      "model_id": "DeepSeek-V4-Flash",
-      "label": "DeepSeek V4 Flash — cheapest lane, 1M context",
-      "standard": {
-        "input": 0.09,
-        "cached": 0.019,
-        "output": 0.19
-      },
-      "economy": {
-        "input": 0.049,
-        "cached": 0.0099,
-        "output": 0.09
-      },
-      "aliases": [
-        "dsv4-flash"
-      ],
-      "picker": {
-        "name": "DeepSeek V4 Flash",
-        "desc": "cheapest lane, 1M context",
-        "badge": "FAST",
-        "accent": "amber"
       },
       "enclave": true
     },

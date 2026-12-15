@@ -113,8 +113,8 @@ that data is written **only** to `~/.inferroute` on your machine and is never
 uploaded — inspect or delete it any time with `ir data show` / `ir data wipe`.
 Whatever your `claude --model …` sends to whatever upstream is on you.
 
-`ir anthropic` is literally `exec claude` plus one flag — the inferroute
-service sees nothing.
+`ir anthropic` runs plain `claude` with your own setup — the inferroute
+service sees nothing. It refuses to reopen a conversation that was sealed.
 
 For enclave-backed models (Kimi, GLM, DeepSeek) `ir` runs on the **confidential lane by
 default** — `--plain` opts out. It goes further than any of the above: your requests are

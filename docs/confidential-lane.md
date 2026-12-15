@@ -38,6 +38,11 @@ limitations, and that the session is not on Anthropic's servers), so "is this pr
 from facts rather than a guess about a vendor cloud. `ir --resume` recognises a confidential session and resumes it on the
 confidential lane; a sealed transcript is never replayed through the plaintext lane.
 
+**Reopening a conversation.** `ir` doesn't open a conversation that was sealed on a lane InferRoute or Anthropic can
+read, with or without `--plain`. If it can't tell, it reopens it sealed; with `--plain`, it asks first. This covers
+what `ir` starts. It does not cover `/resume` inside a running Claude Code session, the session lists inside OpenCode
+and Goose, or `claude` started without `ir`: those can open any conversation stored on this computer.
+
 1. **Attestation, fetched by you, from the operator, with your own challenge.** The client draws
    a random 32-byte nonce and asks the enclave operator for the evidence of every running instance
    of the model (an unauthenticated, public endpoint). This request never goes through InferRoute:

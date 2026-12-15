@@ -36,7 +36,7 @@ The model itself is told the truth about where it runs: every request carries a 
 derived from the receipt (model, instance, which checks passed, the receipt path, the stated
 limitations, and that the session is not on Anthropic's servers), so "is this private?" is answered
 from facts rather than a guess about a vendor cloud. `ir --resume` recognises a confidential session and resumes it on the
-confidential lane; a sealed transcript is never replayed through the plaintext lane.
+confidential lane; what that does not cover is under "Reopening a conversation".
 
 **Reopening a conversation.** `ir` doesn't open a conversation that was sealed on a lane InferRoute or Anthropic can
 read, with or without `--plain`. If it can't tell, it reopens it sealed; with `--plain`, it asks first. This covers

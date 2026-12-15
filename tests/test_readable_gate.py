@@ -4,6 +4,7 @@ These use real transcript and index files, and look at the command that would ha
 not started, so nothing here shows that it refuses a --session-id already in use, or --session-id with --continue;
 OpenCode was not installed on the machine these were written on, so its options are from its documentation."""
 import ast
+import inspect
 import io
 import json
 import pathlib
@@ -248,9 +249,16 @@ def test_what_may_reopen_one_needs_plain_and_a_typed_yes(w, args):
 
 
 @pytest.mark.parametrize("args", [("--brand-new-flag", "hi"), ("-x",), ("--name", "-p"), ("--print=yes",), ("--model",)])
-def test_an_unknown_option_needs_plain_and_nothing_more(w, args):
-    assert w.run("anthropic", *args) == "refused"
-    assert isinstance(w.run("anthropic", "--plain", *args), list)
+def test_an_unknown_option_needs_plain_and_a_typed_yes(w, args, capsys):
+    w.transcript(A, READABLE)
+    for resume_ in ((), ("--resume", A)):
+        assert w.run("anthropic", *resume_, *args, answer="y\n") == "refused"
+        capsys.readouterr()
+        for no in (None, "\n"):
+            assert w.run("anthropic", "--plain", *resume_, *args, answer=no) == "refused"
+        said = capsys.readouterr().err
+        assert "so it can't rule out that it reopens a sealed conversation. If it does, all of it goes to Anthropic" in said
+        assert isinstance(w.run("anthropic", "--plain", *resume_, *args, answer="y\n"), list)
 
 
 def test_an_unknown_option_does_not_hide_a_resume_behind_it(w):
@@ -440,7 +448,22 @@ def test_the_census_sees_every_way_to_start_one():
         assert _starts(ast.parse(f"def f():\n    {line}")), line
 
 
-def test_every_launcher_passes_the_user_s_plain_and_nothing_else():
+def test_no_launcher_can_be_called_without_saying_whether_plain_was_typed():
+    for fn in (launch.launch_through_inferroute, launch.launch_native_anthropic, launch.launch_goose,
+               launch.launch_agent_plain, lane.why_standard, G.start, G.start_goose_desktop):
+        assert inspect.signature(fn).parameters["plain"].default is inspect.Parameter.empty, fn.__name__
+
+
+def test_every_route_to_a_readable_start_says_so_and_works(w, capsys):
+    """Each command, with and without --plain: `ir goose --plain` once stopped on an error instead of starting."""
+    for prefix in ((), ("pi",), ("opencode",), ("goose",), ("--agent", "goose")):
+        for plain, model in (((), READABLE), (("--plain",), READABLE), (("--plain",), "kimi-k3")):
+            capsys.readouterr()
+            assert isinstance(w.run(*prefix, *plain, "--model", model), list), (prefix, plain, model)
+            assert ("you asked for the standard lane" in capsys.readouterr().err) is bool(plain)
+
+
+def test_plain_is_never_written_into_the_code():
     """`plain=True` written into the code would be a yes the user never typed."""
     root = pathlib.Path(inferroute_cli.__file__).parent
     for f in root.glob("*.py"):

@@ -341,9 +341,11 @@ def _check_claude(argv: list[str], reader: str, plain: bool) -> None:
         rows, _ = launch.launch_rows()
         if _transcripts(ids[0]) or any(r.get("id") == ids[0] for r in rows):
             _refuse(f"A conversation with this id already exists. To continue it:  ir --resume {ids[0]}")
-    if unknown and not plain:
-        _refuse(f"ir doesn't know the option `{unknown[0]}`, so it can't rule out that it reopens a sealed conversation.",
-                "If it doesn't, add --plain.")
+    if unknown:
+        fact = f"ir doesn't know the option `{unknown[0]}`, so it can't rule out that it reopens a sealed conversation."
+        if not plain:
+            _refuse(fact, "To start anyway, add --plain.")
+        _ask(f"{fact} If it does, all of it goes to {reader}, which can read it.")
 
 
 def _check_other(agent: str, argv: list[str], reader: str, plain: bool) -> None:

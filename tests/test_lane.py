@@ -36,16 +36,16 @@ def test_the_plaintext_launchers_cannot_be_called_without_stating_a_reason():
 def test_every_stated_reason_is_one_of_the_enumerated_ones():
     """A free-text reason would let the backlog grow without anyone noticing."""
     assert lane.why_standard("Kimi-K2.6", _tee, plain=True) in lane.REASONS
-    assert lane.why_standard("anything-else", _tee) in lane.REASONS
+    assert lane.why_standard("anything-else", _tee, plain=False) in lane.REASONS
     assert lane.COWORK in lane.REASONS
 
 
 def test_an_enclave_model_on_the_plaintext_lane_can_only_be_there_by_choice():
     import pytest
     assert lane.why_standard("Kimi-K2.6", _tee, plain=True) == lane.USER_ASKED
-    assert lane.why_standard("some-model", _tee) == lane.NO_ENCLAVE
+    assert lane.why_standard("some-model", _tee, plain=False) == lane.NO_ENCLAVE
     with pytest.raises(ValueError):      # the box used to say "you asked with --plain" to someone who had not
-        lane.why_standard("Kimi-K2.6", _tee)
+        lane.why_standard("Kimi-K2.6", _tee, plain=False)
 
 
 def test_the_banner_is_a_block_and_names_the_lane_and_the_reason():
@@ -114,9 +114,9 @@ def test_the_launchers_themselves_announce_not_just_their_callers(monkeypatch, c
         said.clear()
         try:
             if fn is launch.launch_agent_plain:
-                fn("pi", "moonshotai/Kimi-K2.6-TEE", creds, why=lane.NO_ENCLAVE)
+                fn("pi", "moonshotai/Kimi-K2.6-TEE", creds, why=lane.NO_ENCLAVE, plain=False)
             else:
-                fn("moonshotai/Kimi-K2.6-TEE", creds, why=lane.NO_ENCLAVE)
+                fn("moonshotai/Kimi-K2.6-TEE", creds, why=lane.NO_ENCLAVE, plain=False)
         except SystemExit:
             pass
         assert said, f"{fn.__name__} ran without announcing the lane"

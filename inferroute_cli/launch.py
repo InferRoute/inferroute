@@ -606,7 +606,7 @@ def launch_through_inferroute(
     session_id: str | None = None,
     *,
     why: str,
-    plain: bool = False,
+    plain: bool,
 ) -> None:
     """Exec `claude` with inferroute env + --model pinned.
 
@@ -828,7 +828,7 @@ def launch_through_inferroute(
     readable_gate.start("claude", argv, env, reader="InferRoute", plain=plain, before=record)
 
 
-def launch_native_anthropic(extra_args: Iterable[str] = (), *, plain: bool = False) -> None:
+def launch_native_anthropic(extra_args: Iterable[str] = (), *, plain: bool) -> None:
     """Exec plain `claude` — DO NOT touch ANTHROPIC_BASE_URL / API_KEY.
 
     A sealed conversation does not open here either: the text would leave the sealed lane all the same, only
@@ -857,7 +857,7 @@ def launch_goose(
     session_id: str | None = None,
     *,
     why: str,
-    plain: bool = False,
+    plain: bool,
 ) -> None:
     """Exec `goose session` with OpenAI env pointing at inferroute.
 
@@ -982,7 +982,7 @@ def _load_yaml(path: Path) -> dict:
 
 
 def launch_agent_plain(agent: str, model_id: str, creds: Credentials, extra_args: Iterable[str] = (),
-                       *, why: str, plain: bool = False) -> None:
+                       *, why: str, plain: bool) -> None:
     """Exec Pi or OpenCode on the STANDARD lane: straight at api.inferroute.ai with the user's
     key (Anthropic Messages dialect, which both speak natively), tagged with a session id."""
     from . import lane as _lane

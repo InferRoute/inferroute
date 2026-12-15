@@ -381,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 2
         launch.launch_goose(user_model, creds, extra_args=passthrough,
-                            why=lane.why_standard(user_model))
+                            why=lane.why_standard(user_model, plain=plain), plain=plain)
         return 0  # never reached — exec replaces process
 
     if cmd == "anthropic":

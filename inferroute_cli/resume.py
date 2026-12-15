@@ -294,7 +294,7 @@ def _pick(sessions: list[Session]) -> str | None:
 
 # ── orchestration ─────────────────────────────────────────────────────────────
 
-def _launch(model: str, extra_args: list[str], session_id: str | None, plain: bool = False) -> int:
+def _launch(model: str, extra_args: list[str], session_id: str | None, plain: bool) -> int:
     from .config import load
 
     creds = load()

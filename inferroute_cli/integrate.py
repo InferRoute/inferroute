@@ -107,7 +107,7 @@ def cmd_integrate(args: list[str]) -> int:
         return confidential_mod.launch(["--model", alias.short, *agent_args])
     launch_through_inferroute(
         alias.short, creds,
-        why=lane_mod.why_standard(alias.short),
+        why=lane_mod.why_standard(alias.short, plain=False), plain=False,
         extra_args=agent_args,
     )
     return 0

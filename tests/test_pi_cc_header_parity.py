@@ -58,14 +58,14 @@ def _creds():
 def _cc_set(monkeypatch):
     seen = {}
     monkeypatch.setattr("os.execvpe", lambda b, a, env: seen.update(env=env))
-    launch.launch_through_inferroute("kimi-k3", _creds(), ["-p", "hi"], why="t")
+    launch.launch_through_inferroute("kimi-k3", _creds(), ["-p", "hi"], why="t", plain=False)
     return _parse(seen["env"]["ANTHROPIC_CUSTOM_HEADERS"])
 
 
 def _pi_set(monkeypatch):
     seen = {}
     monkeypatch.setattr("os.execvpe", lambda b, a, env: seen.update(env=env))
-    launch.launch_agent_plain("pi", "kimi-k3", _creds(), why="t")
+    launch.launch_agent_plain("pi", "kimi-k3", _creds(), why="t", plain=False)
     prov = json.loads(Path(seen["env"]["PI_CODING_AGENT_DIR"], "models.json").read_text())["providers"]["inferroute"]
     return {k.lower(): v for k, v in prov["headers"].items()}
 
@@ -128,8 +128,8 @@ def test_real_pi_and_real_claude_send_the_same_caller_headers_on_the_wire():
             srv.shutdown()
         assert rec, "the client never reached the fake upstream"
         return rec[0]
-    cc_code = "L.launch_through_inferroute('kimi-k3', c, ['-p','hi'], why='wire')"
-    pi_code = "L.launch_agent_plain('pi','kimi-k3', c, ['-p','hi'], why='wire')"
+    cc_code = "L.launch_through_inferroute('kimi-k3', c, ['-p','hi'], why='wire', plain=False)"
+    pi_code = "L.launch_agent_plain('pi','kimi-k3', c, ['-p','hi'], why='wire', plain=False)"
     delta = {}
     for lane, code in (("cc", cc_code), ("pi", pi_code)):
         base, withh = sent(code, None), sent(code, CALLER)

@@ -111,7 +111,7 @@ def announce(lane: Lane, out=None) -> None:
     out.write("  ╚" + "═" * width + "╝\n\n")
 
 
-def why_standard(model: str | None, enclave_backed=None, *, plain: bool = False) -> str:
+def why_standard(model: str | None, enclave_backed=None, *, plain: bool) -> str:
     """The reason a launch that has ALREADY been routed to the plaintext lane is there. `plain` is whether the user
     typed --plain: the box must not say so when they did not. A model that can be sealed has no other way here,
     so arriving with one and without it is a routing fault, and stops."""

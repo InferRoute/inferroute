@@ -132,7 +132,7 @@ def test_the_regular_lane_pi_launch_declares_the_served_window(monkeypatch, tmp_
     import pytest
     with pytest.raises(SystemExit):
         launch.launch_agent_plain("pi", "glm-5.1", Credentials(api_url="https://api.example", api_key="inf_k"),
-                                  why="test")
+                                  why="test", plain=True)
     m = json.loads((__import__("pathlib").Path(captured["dir"]) / "models.json").read_text())["providers"]["inferroute"]["models"][0]
     assert m["contextWindow"] + m["maxTokens"] == 196_608
 

@@ -8,6 +8,8 @@ annotating them with model/cost — is.
 import json
 import os
 
+import pytest
+
 from inferroute_cli import resume
 
 
@@ -283,12 +285,36 @@ def test_the_fallback_path_does_not_take_the_plaintext_lane_in_silence(tmp_path,
     assert "confidential session" in capsys.readouterr().err
 
 
-def test_the_fallback_still_honours_plain_and_non_enclave_models(tmp_path, monkeypatch):
+def test_the_fallback_still_honours_plain(tmp_path, monkeypatch):
     from inferroute_cli import resume, launch, confidential
     monkeypatch.setattr(confidential, "launch", lambda args: 0)
-    for model, plain in (("Kimi-K2.6", True), ("claude-sonnet-5", False)):
+    for model in ("Kimi-K2.6", "claude-sonnet-5"):
         monkeypatch.setattr(launch, "last_model", lambda m=model: m)
         seen = {}
         monkeypatch.setattr(resume, "_launch", lambda *a, **k: (seen.__setitem__("standard", True), 0)[1])
-        assert resume._fallback(["--resume"], plain) == 0
-        assert seen.get("standard"), (model, plain)
+        assert resume._fallback(["--resume"], True) == 0
+        assert seen.get("standard"), model
+
+
+def test_a_resume_we_cannot_identify_never_takes_the_readable_lane(tmp_path, monkeypatch, capsys):
+    """15 Dec 2026, privacy review: `ir -c` found no transcript folder, took the last-used model, and handed `-c` to
+    Claude Code on the standard lane, which then continued whatever session it found, sealed or not."""
+    from inferroute_cli import choose, confidential, launch
+    monkeypatch.setattr(choose, "run", lambda *a, **k: pytest.fail("the picker was opened with a resume flag"))
+    for last, override, expect in (("minimax-m3", None, confidential.DEFAULT_MODEL), (None, None, confidential.DEFAULT_MODEL),
+                                   ("Kimi-K3", None, "kimi-k3"), ("kimi-k3", "minimax-m3", "minimax-m3")):
+        resume, seen = _resume_with_no_index(monkeypatch)
+        monkeypatch.setattr(resume, "newest", lambda *a: None)
+        monkeypatch.setattr(launch, "last_model", lambda m=last: m)
+        assert resume.handle(["-c"], model_override=override) == 1 and not seen, (last, override)
+        assert "--plain" in capsys.readouterr().err
+        assert resume.handle(["--resume"], model_override=override) == 0   # no terminal here, so no menu
+        assert "standard" not in seen and seen["confidential"][:2] == ["--model", expect], (last, override)
+        assert "--plain" in capsys.readouterr().err
+
+
+def test_the_transcript_folder_is_named_as_claude_code_names_it(tmp_path, monkeypatch):
+    from inferroute_cli import resume
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    for cwd in ("/home/u/my.case", "/home/u/my_case", "/home/u/my case"):
+        assert resume._project_dir(cwd) == tmp_path / ".claude" / "projects" / "-home-u-my-case", cwd

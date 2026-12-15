@@ -18,14 +18,15 @@ Resolution:
   * `ir --resume <id>` / `--resume=<id>` → resume that id.
   * `ir --continue` / `-c`              → resume the most recent session here.
   * `ir --resume` / `-r` (no id)        → open the menu.
-Anything we can't resolve (no tty, no sessions, no remembered model) falls back to
-plain `claude --resume` through inferroute on your last model (non-cumulative) or,
+Anything we can't resolve (no tty, nothing found to continue) never takes the readable lane
+by itself: `--continue` stops with a message, `--resume` starts a fresh confidential session. With `--plain` it goes to `claude --resume` on your last model (non-cumulative) or,
 failing that, the model picker.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from dataclasses import dataclass
@@ -37,10 +38,10 @@ from . import launch
 # ── transcript discovery ──────────────────────────────────────────────────────
 
 def _project_dir(cwd: str | None = None) -> Path:
-    """Claude Code keeps a directory's transcripts under
-    ~/.claude/projects/<path-with-/-as->/. Mirror that mapping for the cwd."""
+    """Claude Code keeps a directory's transcripts under ~/.claude/projects/<path>/, with every character that is
+    not a letter or digit turned into "-" (so "my.case", "my_case" and "my case" too). Mirror that for the cwd."""
     p = cwd if cwd is not None else os.getcwd()
-    return Path.home() / ".claude" / "projects" / p.replace("/", "-")
+    return Path.home() / ".claude" / "projects" / re.sub(r"[^a-zA-Z0-9]", "-", p)
 
 
 def _real_model(name) -> bool:
@@ -344,22 +345,26 @@ def _launch(model: str, extra_args: list[str], session_id: str | None) -> int:
     return 0  # never reached — exec replaces process
 
 
-def _fallback(passthrough: list[str], plain: bool = False) -> int:
-    """Resume via plain `claude --resume` through inferroute on the last model
-    (non-cumulative), or drop to the model picker if no model is remembered.
+def _fallback(passthrough: list[str], plain: bool = False, model_override: str | None = None) -> int:
+    """A resume whose session we could not identify: no terminal for the menu, or nothing found to continue.
 
-    This sits UPSTREAM of the lane reasoning in `handle`, and used to reach the plaintext lane without
-    consulting the model at all — so `ir -c` in a directory with no past sessions, or any resume with no
-    terminal (piped, redirected, CI, or run from inside another agent), silently took the lane InferRoute
-    can read. Found by an audit, 23 Sep, which reproduced all four cases."""
-    model = launch.last_model()
+    Without `--plain` this NEVER takes the standard lane (audits of 23 Sep and 15 Dec). Claude Code would get the
+    resume flag and may find a session we did not, and we cannot say whether that one was sealed. The last-used
+    model says nothing about it either. The sealed lane refuses a model it cannot run."""
+    model = model_override or launch.last_model()
+    if not plain:
+        if _parse(passthrough)[0] == "continue":
+            sys.stderr.write("\n  ir: found no session to continue in this directory. `ir --resume <id>` opens one by its id;\n"
+                             "  `--plain` lets Claude Code look for it, on the standard lane, which InferRoute can read.\n\n")
+            return 1
+        from . import confidential as confidential_mod, models as models_mod
+        if model is None or not (model_override or _enclave_backed(model)):
+            model = confidential_mod.DEFAULT_MODEL
+        sys.stderr.write("  → no session to resume here; starting a fresh confidential session on "
+                         f"{model} (--plain for the standard lane).\n")
+        short = models_mod.short_for_model_id(model) or model
+        return confidential_mod.launch(["--model", short, *passthrough])
     if model is not None:
-        if not plain and _enclave_backed(model):
-            from . import confidential as confidential_mod, models as models_mod
-            sys.stderr.write("  → no session to resume here; starting a fresh confidential session on "
-                             f"{model} (--plain for the standard lane).\n")
-            short = models_mod.short_for_model_id(model) or model
-            return confidential_mod.launch(["--model", short, *passthrough])
         return _launch(model, passthrough, session_id=None)
     from . import choose as choose_mod
     return choose_mod.run(passthrough)
@@ -400,7 +405,7 @@ def handle(passthrough: list[str], model_override: str | None = None, plain: boo
         target = newest(cwd)
     elif target is None:  # menu
         if not sys.stdout.isatty():
-            return _fallback(passthrough, plain)  # no terminal → claude's own resume flow
+            return _fallback(passthrough, plain, model_override)  # no terminal → claude's own resume flow
         sessions = list_sessions(cwd)
         if not sessions:
             sys.stderr.write("\n  ir: no past sessions to resume in this directory.\n\n")
@@ -411,7 +416,7 @@ def handle(passthrough: list[str], model_override: str | None = None, plain: boo
 
     if not target:
         # `-c` with nothing to continue, or an unresolved target.
-        return _fallback(passthrough, plain)
+        return _fallback(passthrough, plain, model_override)
 
     # Model: an explicit `--model` wins (resume but switch model); else the
     # session's own model — indexed inferroute model, else the transcript's —
@@ -448,7 +453,7 @@ def handle(passthrough: list[str], model_override: str | None = None, plain: boo
 
     model = model or launch.last_model()
     if model is None:
-        return _fallback(passthrough, plain)
+        return _fallback(passthrough, plain, model_override)
 
     # Tagging with `target` (== the session's inferroute id, for ir-origin
     # sessions) makes the resumed turns cumulative on the same dashboard + cost.

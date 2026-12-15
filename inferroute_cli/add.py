@@ -112,7 +112,7 @@ def _add_agent(name: str, *, yes: bool) -> int:
               "and try again, or check the installer's output above.\n")
         return 1
     sealed = "`ir cline` prints what to paste into its settings" if name == "cline" \
-        else f"`ir {name} --model kimi-k2.6` runs it on the confidential lane"
+        else f"`ir {name} --model glm-5.1` runs it on the confidential lane"
     print(f"\n  ✓ {name} → {where}\n     {sealed}\n")
     return 0
 

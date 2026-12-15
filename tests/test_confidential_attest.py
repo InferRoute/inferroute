@@ -337,7 +337,7 @@ def test_probant_runs_its_own_default_without_changing_the_lane_default():
     Bare `ir --confidential` is deliberately left alone: this is Probant's choice, not everyone's."""
     from inferroute_cli import confidential as C
     assert C.PROBANT_MODEL == "kimi-k3"
-    assert C.DEFAULT_MODEL == "kimi-k2.6", "the lane default must not move with Probant's"
+    assert C.DEFAULT_MODEL == "glm-5.1", "the lane default must not move with Probant's"
     # what launch() resolves: probant gets its default, an explicit --model still wins
     assert C._resolve_model(C.PROBANT_MODEL).short == "kimi-k3"
     assert C._resolve_model("glm-5.2").short == "glm-5.2"
@@ -352,10 +352,11 @@ def test_the_fallback_chain_never_leaves_the_confidential_lane():
     assert C.FALLBACK_MODELS, "an empty chain is not a fallback"
     off_lane = [m for m in C.FALLBACK_MODELS if not L.enclave_backed(m)]
     assert not off_lane, f"fallback would leave the confidential lane via {off_lane}"
-    # ordering: capability first, cheapest last. glm-5.1 ahead of deepseek (Henry, 30 Sep).
+    # ordering: capability first, cheapest last
     order = list(C.FALLBACK_MODELS)
     assert order[0] == "kimi-k3"
-    assert order.index("glm-5.1") < order.index("deepseek-v4-flash")
+    assert order[-1] == "glm-5.1"
+    assert not [m for m in order if L.retired(m)], "a withdrawn model cannot answer a fallback"
 
 
 def test_a_fallback_is_announced_and_a_candidate_is_skipped_not_fatal():

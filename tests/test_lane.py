@@ -136,6 +136,24 @@ def test_the_server_cannot_move_a_known_enclave_model_to_the_readable_lane(monke
     assert lane.enclave_backed("some-model-never-sealed") is False, "the floor must not vouch for anything"
 
 
+def test_a_withdrawn_sealed_model_stays_sealed_and_is_never_offered(monkeypatch, capsys):
+    """Dec 2026: the carrier withdrew kimi-k2.6 and deepseek-v4-flash. Simply deleting the names would make
+    `enclave_backed` say no, and `ir -c` on an old session whose lane was not recorded would then replay a sealed
+    transcript down the lane InferRoute can read."""
+    from inferroute_cli import confidential as C, cowork, integrate, models, probant_export as E
+    monkeypatch.setattr(models, "_RESOLVED", [models._to_alias(m) for m in models._bundled_rows()])
+    for old in ("kimi-k2.6", "Kimi-K2.6", "moonshotai/Kimi-K2.6-TEE", "deepseek-v4-flash",
+                "deepseek-ai/DeepSeek-V4-Flash-0731-TEE"):
+        assert lane.retired(old) and lane.enclave_backed(old), old
+        assert C._resolve_model(old).short == C.DEFAULT_MODEL, old
+        assert "no longer available" in capsys.readouterr().err, "a silent model swap"
+    for live in (*lane.ENCLAVE_FLOOR, "minimax-m3", "", None):
+        assert not lane.retired(live), live
+    for pinned in (C.DEFAULT_MODEL, C.PROBANT_MODEL, *C.FALLBACK_MODELS, E.AUDIT_IR_MODEL,
+                   integrate.DEFAULT_AGENT_MODEL, cowork._default_model()):
+        assert not lane.retired(pinned) and models.get(pinned), pinned
+
+
 def test_the_floor_names_models_the_catalog_actually_knows():
     """A floor entry that matches no real model protects nothing and would never be noticed."""
     from inferroute_cli import models
@@ -188,7 +206,7 @@ def test_integrate_runs_the_agent_on_the_sealed_lane(monkeypatch):
     assert integrate.cmd_integrate([]) == 0
     assert "plain" not in seen
     args = seen["conf"]
-    assert args[:2] == ["--model", "kimi-k2.6"]
+    assert args[:2] == ["--model", "glm-5.1"]
     # plan mode must survive the move: the confidential path does not inject
     # --dangerously-skip-permissions, but only if the caller still asks for plan mode.
     assert "--permission-mode" in args and args[args.index("--permission-mode") + 1] == "plan"

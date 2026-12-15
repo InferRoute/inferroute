@@ -105,7 +105,7 @@ def test_pi_config_dir_mirrors_the_users_agent_dir_without_touching_it_and_is_pe
     d2 = env2["PI_CODING_AGENT_DIR"]
     assert (pathlib.Path(d2) / "bin" / "rg").read_text() == "tool" and not os.path.lexists(d2 + "/settings.json")
     assert json.loads(open(d2 + "/models.json").read())["providers"]["inferroute"]["baseUrl"] == "http://127.0.0.1:6/v1"
-    assert models.get("kimi-k2.6") is not None
+    assert models.get("glm-5.1") is not None
 
 
 def test_two_simultaneous_pi_launches_each_read_only_their_own_models_json(tmp_path, monkeypatch):

@@ -1173,7 +1173,7 @@ def test_the_audit_pack_is_made_from_the_record_this_page_proved_never_a_path_it
     # `ir` reads a bare first word as a subcommand, so its command starts with a flag; an enclave-backed model.
     # --plain since 24 Sep: the pack carries no client words, so there is nothing to seal and
     # the sealed lane would only put a proof card and a keypress before the auditor's work.
-    assert " --plain --model kimi-k2.6 " in r["ir"] and shlex.split(r["ir"])[1].endswith("ir") and "x-inferroute-no-compress: 1" in r["ir"] and r["claude"].startswith("claude ")
+    assert " --plain --model kimi-k3 " in r["ir"] and shlex.split(r["ir"])[1].endswith("ir") and "x-inferroute-no-compress: 1" in r["ir"] and r["claude"].startswith("claude ")
     # Quoted with shlex, not wrapped in double quotes by hand: the prompt is a literal argument, and a
     # hand-rolled quote breaks the day it contains a " or a $.
     import shlex as _shlex
@@ -2907,7 +2907,7 @@ def test_fallback_puts_the_more_accurate_model_before_the_faster_one():
     from inferroute_cli import confidential as C
     from inferroute_local.confidential import availability as A
     order = list(C.FALLBACK_MODELS)
-    assert order.index("glm-5.2") < order.index("kimi-k2.6")
+    assert order.index("glm-5.2") < order.index("glm-5.1") and "kimi-k2.6" not in order
     assert A.capability_of("kimi-k3") > A.capability_of("glm-5.2") > A.capability_of("kimi-k2.6")
 
 

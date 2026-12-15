@@ -76,12 +76,12 @@ def _default_model() -> str:
     try:
         from . import models
 
-        alias = models.get("kimi-k2.6")
+        alias = models.get("glm-5.1")
         if alias is not None:
             return alias.short
     except Exception:
         pass
-    return "kimi-k2.6"
+    return "glm-5.1"
 
 
 def _sealed_endpoint() -> tuple[str, str] | None:

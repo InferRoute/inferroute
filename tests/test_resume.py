@@ -153,7 +153,8 @@ def test_a_confidential_session_resumes_on_the_confidential_lane(tmp_path, monke
     monkeypatch.setattr(resume, "_launch", lambda *a, **k: (plain.__setitem__("hit", True), 0)[1])
     rc = resume.handle(["--resume", "sess-1", "--verbose"])
     assert rc == 0 and "hit" not in plain
-    assert called["args"] == ["--model", "kimi-k2.6", "--verbose", "--resume", "sess-1"]
+    # the id's case depends on whether the cached catalog still lists this withdrawn model
+    assert [a.lower() for a in called["args"]] == ["--model", "kimi-k2.6", "--verbose", "--resume", "sess-1"]
 
 
 def test_confidential_status_line_names_the_lane_and_shows_live_privacy_figures(tmp_path):
@@ -211,7 +212,7 @@ def test_a_resume_with_no_recorded_lane_does_not_silently_drop_to_plaintext(tmp_
     rc = resume.handle(["--resume", "sess-9"])
     assert rc == 0
     assert "standard" not in seen, "it fell to the plaintext lane with no record either way"
-    assert seen["confidential"][:2] == ["--model", "kimi-k2.6"]
+    assert [a.lower() for a in seen["confidential"][:2]] == ["--model", "kimi-k2.6"]
     assert "lane was not recorded" in capsys.readouterr().err
 
 
@@ -239,7 +240,7 @@ def test_the_fallback_path_does_not_take_the_plaintext_lane_in_silence(tmp_path,
     monkeypatch.setattr(confidential, "launch", lambda args: (seen.__setitem__("confidential", args), 0)[1])
     monkeypatch.setattr(resume, "_launch", lambda *a, **k: (seen.__setitem__("standard", True), 0)[1])
     assert resume._fallback(["--resume"]) == 0
-    assert "standard" not in seen and seen["confidential"][:2] == ["--model", "kimi-k2.6"]
+    assert "standard" not in seen and [a.lower() for a in seen["confidential"][:2]] == ["--model", "kimi-k2.6"]
     assert "confidential session" in capsys.readouterr().err
 
 

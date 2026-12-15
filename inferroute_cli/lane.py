@@ -52,7 +52,20 @@ class Lane:
 # DOWNGRADE — attestation still has to pass, so it cannot make a plain model look sealed — but downgrade
 # is the direction that matters. These were enclave-backed in this release: the catalog may ADD to this
 # set and may never take from it. Same problem and same shape as `builds.BUNDLED`.
-ENCLAVE_FLOOR = frozenset({"kimi-k2.6", "kimi-k3", "deepseek-v4-flash", "glm-5.2", "glm-5.1"})
+ENCLAVE_FLOOR = frozenset({"kimi-k3", "glm-5.2", "glm-5.1"})
+
+# Sealed models the carrier has withdrawn (11-12 Dec 2026). Never offered and never chosen, but still SEALED:
+# `ir -c` on an old session asks `enclave_backed(<the model it ran on>)` when the session's lane was not recorded,
+# and a "no" there would send a sealed transcript down the lane InferRoute can read. Names may join this set and
+# may not leave it. Verifying an old record does not read it: the receipt carries its own model name.
+RETIRED_ENCLAVE = frozenset({"kimi-k2.6", "deepseek-v4-flash", "dsv4-flash"})
+
+
+def retired(model: str | None) -> bool:
+    """Whether this names a withdrawn sealed model, in any spelling a transcript or index row may hold
+    (`kimi-k2.6`, `Kimi-K2.6`, `moonshotai/Kimi-K2.6-TEE`): the catalog no longer maps those to a short name."""
+    base = str(model or "").strip().lower().rsplit("/", 1)[-1]
+    return any(base == r or base.startswith(r + "-") for r in RETIRED_ENCLAVE)
 
 
 def enclave_backed(model: str | None) -> bool:
@@ -60,7 +73,7 @@ def enclave_backed(model: str | None) -> bool:
     if not model:
         return False
     m = str(model).strip()
-    if m.lower() in ENCLAVE_FLOOR:
+    if m.lower() in ENCLAVE_FLOOR or retired(m):
         return True
     short = models.short_for_model_id(m) or ""
     if short.lower() in ENCLAVE_FLOOR:

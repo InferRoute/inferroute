@@ -3105,6 +3105,7 @@ function matterName(id) {
         const choice = el("select", "audit-agent");
         choice.setAttribute("aria-label", "Audit with");
         for (const [agent, label] of [["claude", "Claude"], ["codex", "Codex"], ["ir", "InferRoute"]]) {
+          if (!r[agent]) continue;             // no command: this key cannot run it (audit_ir_allowed)
           const option = el("option", "", label);
           option.value = agent;
           choice.append(option);

@@ -100,11 +100,11 @@ def test_session_url_strips_api_subdomain():
 
 
 def test_gate_strip_prefix_one_line_with_friendly_short():
-    # One line; Kimi's canonical id reverse-maps to the friendly short in the header.
+    # One line; the canonical id reverse-maps to the friendly short in the header.
     prefix = _gate_strip_prefix("https://api.inferroute.ai", "sess123",
-                                "moonshotai/Kimi-K2.6-TEE", False)
+                                "Kimi-K3", False)
     assert "\n" not in prefix
-    assert prefix == "⚡ kimi-k2.6 · standard │ https://inferroute.ai/session/sess123"
+    assert prefix == "⚡ kimi-k3 · standard │ https://inferroute.ai/session/sess123"
 
 
 def test_gate_strip_prefix_economy_lane():
@@ -134,13 +134,13 @@ def test_model_for_statusline_extraction():
 def test_statusline_command_renders_one_line_and_ignores_stdin():
     # No cost_file → static one-line strip; CC's piped session JSON is ignored.
     args = _product_strip_settings_args(_gate_strip_prefix(
-        "https://api.inferroute.ai", "sess123", "moonshotai/Kimi-K2.6-TEE", False), [])
+        "https://api.inferroute.ai", "sess123", "Kimi-K3", False), [])
     assert args[0] == "--settings"
     cmd = json.loads(args[1])["statusLine"]["command"]  # must be valid JSON for CC
     out = _run_statusline(cmd, '{"cost":{"total_cost_usd":99.99}}')  # CC's number — ignored
     assert out.returncode == 0
     assert out.stderr == ""
-    assert out.stdout == "⚡ kimi-k2.6 · standard │ https://inferroute.ai/session/sess123"
+    assert out.stdout == "⚡ kimi-k3 · standard │ https://inferroute.ai/session/sess123"
 
 
 def test_statusline_appends_real_cost_from_daemon_file(tmp_path):
@@ -333,9 +333,9 @@ def test_plain_economy_grabs_grant_and_has_no_mode_tag(monkeypatch, tmp_path):
 
 
 def test_economy_loop_strip_lane_label():
-    prefix = _gate_strip_prefix("https://api.inferroute.ai", "s", "moonshotai/Kimi-K2.6-TEE",
+    prefix = _gate_strip_prefix("https://api.inferroute.ai", "s", "Kimi-K3",
                                 True, True)
-    assert prefix.startswith("⚡ kimi-k2.6 · economy·loop │ ")
+    assert prefix.startswith("⚡ kimi-k3 · economy·loop │ ")
 
 
 def test_main_consumes_economy_loop_flag(monkeypatch):

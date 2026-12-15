@@ -8,9 +8,9 @@ from inferroute_cli import agents, main as M, models
 
 
 class _Alias:
-    short = "kimi-k2.6"
-    model_id = "Kimi-K2.6"
-    ref_key = "moonshotai/Kimi-K2.6-TEE"
+    short = "kimi-k3"
+    model_id = "Kimi-K3"
+    ref_key = "moonshotai/Kimi-K3-TEE"
 
 
 def _capture(monkeypatch):
@@ -30,37 +30,37 @@ def _capture(monkeypatch):
 def test_enclave_models_default_to_the_confidential_lane_for_every_agent(monkeypatch):
     calls = _capture(monkeypatch)
     M.main(["--model", "glm-5.2", "-p", "hi"])
-    M.main(["pi", "--model", "kimi-k2.6", "-p", "x"])
+    M.main(["pi", "--model", "kimi-k3", "-p", "x"])
     M.main(["opencode", "--model", "glm-5.2", "run", "x"])
-    M.main(["goose", "--model", "kimi-k2.6"])
+    M.main(["goose", "--model", "kimi-k3"])
     assert calls == [("confidential", "claude", ["--model", "glm-5.2", "-p", "hi"]),
-                     ("confidential", "pi", ["--model", "kimi-k2.6", "-p", "x"]),
+                     ("confidential", "pi", ["--model", "kimi-k3", "-p", "x"]),
                      ("confidential", "opencode", ["--model", "glm-5.2", "run", "x"]),
-                     ("confidential", "goose", ["--model", "kimi-k2.6"])]
+                     ("confidential", "goose", ["--model", "kimi-k3"])]
 
 
 def test_plain_opts_out_and_non_enclave_models_stay_plain(monkeypatch, capsys):
     calls = _capture(monkeypatch)
     M.main(["--model", "glm-5.2", "--plain", "-p", "hi"])
-    M.main(["pi", "--model", "kimi-k2.6", "--plain"])
+    M.main(["pi", "--model", "kimi-k3", "--plain"])
     M.main(["--model", "minimax-m3", "-p", "hi"])
     assert calls == [("plain-claude", "glm-5.2"),
-                     ("plain", "pi", "kimi-k2.6", M.lane.USER_ASKED),
+                     ("plain", "pi", "kimi-k3", M.lane.USER_ASKED),
                      ("plain-claude", "minimax-m3")]
     # The lane notice used to be written here as two one-liners, one of which skipped resumes — where a
     # silent drop to the readable lane was found on 23 Sep. It is now a block printed by the launcher
     # itself; this test stubs the launchers, so what it proves is the ROUTING above. That the launcher
     # then says so is tests/test_lane.py, and that every caller states a reason is the census there.
     assert capsys.readouterr().err.count("standard lane (--plain)") == 0
-    assert M._is_confidential_model("kimi-k2.6") and not M._is_confidential_model("minimax-m3") and not M._is_confidential_model("nope")
+    assert M._is_confidential_model("kimi-k3") and not M._is_confidential_model("minimax-m3") and not M._is_confidential_model("nope")
 
 
 def test_pi_adapter_declares_an_openai_native_provider_and_keeps_the_users_providers():
     doc = agents.pi_models_json("http://127.0.0.1:5", "k", _Alias(), "Kimi [confidential]", existing={"providers": {"mine": {"baseUrl": "x"}}})
     prov = doc["providers"]["inferroute"]
     assert prov["api"] == "openai-completions" and prov["baseUrl"] == "http://127.0.0.1:5/v1" and prov["apiKey"] == "k"
-    assert prov["compat"]["thinkingFormat"] == "deepseek" and prov["models"][0]["id"] == "kimi-k2.6"
-    assert prov["models"][0]["cost"]["input"] == 0.44 and prov["models"][0]["cost"]["cacheRead"] == 0.089, "catalog price → Pi's cost display"
+    assert prov["compat"]["thinkingFormat"] == "deepseek" and prov["models"][0]["id"] == "kimi-k3"
+    assert prov["models"][0]["cost"]["input"] == 2.4 and prov["models"][0]["cost"]["cacheRead"] == 0.49, "catalog price → Pi's cost display"
     assert doc["providers"]["mine"] == {"baseUrl": "x"}, "the user's own providers survive the merge"
 
 
@@ -68,13 +68,13 @@ def test_opencode_adapter_uses_the_openai_compatible_sdk_and_disables_sharing_wh
     cfg = agents.opencode_config("http://127.0.0.1:5", "k", _Alias(), "Kimi [confidential]")
     p = cfg["provider"]["inferroute"]
     assert p["npm"] == "@ai-sdk/openai-compatible" and p["options"]["baseURL"] == "http://127.0.0.1:5/v1"
-    assert cfg["model"] == "inferroute/kimi-k2.6" == cfg["small_model"] and cfg["share"] == "disabled"
-    assert p["models"]["kimi-k2.6"]["cost"] == {"input": 0.44, "output": 2.4, "cache_read": 0.089, "cache_write": 0.44}
+    assert cfg["model"] == "inferroute/kimi-k3" == cfg["small_model"] and cfg["share"] == "disabled"
+    assert p["models"]["kimi-k3"]["cost"] == {"input": 2.4, "output": 9.0, "cache_read": 0.49, "cache_write": 2.4}
     plain = agents.opencode_config("https://api.inferroute.ai", "k", _Alias(), "Kimi", headers={"x-inferroute-session": "s"}, confidential=False)
     assert "share" not in plain and plain["provider"]["inferroute"]["options"]["headers"] == {"x-inferroute-session": "s"}
     env = {}
     argv = agents.opencode_env_argv("/bin/opencode", env, ["run", "hi"], base_url="http://127.0.0.1:5", api_key="k", alias=_Alias(), upstream_name="n")
-    assert argv == ["/bin/opencode", "run", "hi"] and json.loads(env["OPENCODE_CONFIG_CONTENT"])["model"] == "inferroute/kimi-k2.6"
+    assert argv == ["/bin/opencode", "run", "hi"] and json.loads(env["OPENCODE_CONFIG_CONTENT"])["model"] == "inferroute/kimi-k3"
 
 
 def test_pi_config_dir_mirrors_the_users_agent_dir_without_touching_it_and_is_per_run(tmp_path, monkeypatch):
@@ -87,7 +87,7 @@ def test_pi_config_dir_mirrors_the_users_agent_dir_without_touching_it_and_is_pe
     monkeypatch.setenv("INFERROUTE_HOME", str(tmp_path / "irhome"))
     env = {}
     argv = agents.pi_env_argv("/bin/pi", env, ["-p", "hi"], base_url="http://127.0.0.1:5", api_key="k", alias=_Alias(), upstream_name="n", run_id="r1")
-    assert argv == ["/bin/pi", "--provider", "inferroute", "--model", "kimi-k2.6", "-p", "hi"]
+    assert argv == ["/bin/pi", "--provider", "inferroute", "--model", "kimi-k3", "-p", "hi"]
     d = env["PI_CODING_AGENT_DIR"]
     assert d == str(tmp_path / "irhome" / "pi-agent" / "runs" / "r1"), "per run, ir-owned"
     assert (user / "models.json").read_text() == json.dumps({"providers": {"mine": {"baseUrl": "x"}}}), "the user's file is untouched"
@@ -139,7 +139,7 @@ def test_pi_launch_forwards_the_harness_header_pins_and_keeps_its_session_tag(tm
     seen = {}
     monkeypatch.setattr("os.execve", lambda b, argv, env: seen.update(env=env))
     creds = type("C", (), {"is_valid": True, "api_url": "https://api.inferroute.ai", "api_key": "k"})()
-    launch.launch_agent_plain("pi", "kimi-k2.6", creds, why="t")
+    launch.launch_agent_plain("pi", "kimi-k3", creds, why="t")
     h = json.loads(open(seen["env"]["PI_CODING_AGENT_DIR"] + "/models.json").read())["providers"]["inferroute"]["headers"]
     assert h["x-inferroute-run-id"] == "R9" and h["x-inferroute-no-hedge"] == "1" and h["x-inferroute-no-model-fallback"] == "1"
     assert h["x-inferroute-session"] != "spoof" and len(h["x-inferroute-session"]) == 36
@@ -150,5 +150,5 @@ def test_goose_adapter_points_its_openai_provider_at_the_endpoint_and_honours_ru
     env = {}
     argv = agents.goose_env_argv("/bin/goose", env, ["run", "-t", "hi", "--no-session"], base_url="http://127.0.0.1:5", api_key="k", alias=_Alias())
     assert argv == ["/bin/goose", "run", "-t", "hi", "--no-session"]
-    assert env["OPENAI_BASE_URL"] == "http://127.0.0.1:5" and env["GOOSE_PROVIDER"] == "openai" and env["GOOSE_MODEL"] == "kimi-k2.6"
+    assert env["OPENAI_BASE_URL"] == "http://127.0.0.1:5" and env["GOOSE_PROVIDER"] == "openai" and env["GOOSE_MODEL"] == "kimi-k3"
     assert agents.goose_env_argv("/bin/goose", {}, ["--name", "x"], base_url="u", api_key="k", alias=_Alias())[:2] == ["/bin/goose", "session"]

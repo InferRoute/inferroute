@@ -291,6 +291,15 @@ def test_the_picker_does_not_carry_a_resume(w):
     assert w.run("choose", "-c") == "sealed" and w.run("choose", "--resume", A) == "sealed"
 
 
+def test_a_sealed_pick_from_the_list_starts_sealed_also_after_plain(w):
+    w.mp.setattr("sys.stdout.isatty", lambda: True, raising=False)
+    w.mp.setattr(choose, "_pick_agent", lambda default: "claude")
+    for pick, sealed in (("kimi-k3", True), (READABLE, False)):
+        w.mp.setattr(choose, "ChooseApp", lambda p=pick: type("App", (), {"run": lambda s: None, "selected_short": p})())
+        for args in (("--plain",), ("choose", "--plain")):
+            assert (w.run(*args) == "sealed") is sealed, (pick, args)
+
+
 def test_the_box_says_plain_only_when_it_was_typed(w, capsys):
     w.run("--model", READABLE, "hi")
     assert "--plain" not in capsys.readouterr().err

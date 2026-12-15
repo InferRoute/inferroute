@@ -310,7 +310,9 @@ def run(extra_args=None, agent: str = "claude", plain: bool = False, pick_agent:
         return 1
 
     from . import lane as lane_mod
-    if not plain and lane_mod.enclave_backed(alias.short):
+    if lane_mod.enclave_backed(alias.short):
+        # Also after `ir --plain` with no model: the list never sent such a pick to the readable lane.
+        # `--model NAME --plain` does.
         # enclave-backed pick → the confidential lane (the default), for every Anthropic-native agent
         from . import confidential as confidential_mod
         return confidential_mod.launch(["--model", alias.short, *extra_args], agent=agent)

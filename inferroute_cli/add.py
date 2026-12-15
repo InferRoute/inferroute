@@ -111,8 +111,9 @@ def _add_agent(name: str, *, yes: bool) -> int:
         print(f"\n  {name} installed but no `{name}` program was found afterwards — open a new shell "
               "and try again, or check the installer's output above.\n")
         return 1
+    from .confidential import DEFAULT_MODEL
     sealed = "`ir cline` prints what to paste into its settings" if name == "cline" \
-        else f"`ir {name} --model glm-5.1` runs it on the confidential lane"
+        else f"`ir {name} --model {DEFAULT_MODEL}` runs it on the confidential lane"
     print(f"\n  ✓ {name} → {where}\n     {sealed}\n")
     return 0
 

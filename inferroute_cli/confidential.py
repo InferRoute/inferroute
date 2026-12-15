@@ -19,6 +19,7 @@ import socket
 import sys
 from pathlib import Path
 
+# THE InferRoute default, read by integrate, cowork and the `ir add` hint. Anteriora has its own, PROBANT_MODEL.
 DEFAULT_MODEL = "glm-5.1"  # was kimi-k2.6, withdrawn by the carrier 11-12 Dec 2026; the closest in price
 
 # PROBANT runs its own default. Measured 2026-09-30, per-model eligibility on this device:

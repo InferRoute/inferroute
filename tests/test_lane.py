@@ -152,6 +152,7 @@ def test_a_withdrawn_sealed_model_stays_sealed_and_is_never_offered(monkeypatch,
     for pinned in (C.DEFAULT_MODEL, C.PROBANT_MODEL, *C.FALLBACK_MODELS, E.AUDIT_IR_MODEL,
                    integrate.DEFAULT_AGENT_MODEL, cowork._default_model()):
         assert not lane.retired(pinned) and models.get(pinned), pinned
+    assert integrate.DEFAULT_AGENT_MODEL == cowork._default_model() == C.DEFAULT_MODEL, "one constant, not copies"
 
 
 def test_the_floor_names_models_the_catalog_actually_knows():

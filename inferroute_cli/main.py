@@ -74,17 +74,6 @@ def _extract_agent(args: list[str]) -> tuple[str | None, list[str]]:
     return agent, out
 
 
-# Claude Code's resume/continue flags. When one is present and the user pinned
-# no model, `ir` resumes straight through inferroute on the last-used model —
-# no model picker — so `ir --resume` feels like `claude --resume`.
-_RESUME_FLAGS = frozenset({"--resume", "-r", "--continue", "-c"})
-
-
-def _is_resume(args: list[str]) -> bool:
-    """True if argv carries a resume/continue flag (`--resume [id]`, `-r`, `--continue`, `-c`)."""
-    return any(a in _RESUME_FLAGS or a.startswith("--resume=") for a in args)
-
-
 def _resolve_model_name(name: str) -> str:
     """`minimax`/`MiniMax-M2.7` → the canonical lowercase short `minimax-m2.7`.
     Unknown names pass through verbatim.
@@ -184,7 +173,9 @@ def main(argv: list[str] | None = None) -> int:
         user_agent, passthrough = _extract_agent(args)
         user_model, passthrough = _extract_model_override(passthrough)
         agent = user_agent or "claude"
-        if agent in ("claude", "pi", "opencode", "goose") and not plain and not _is_resume(passthrough) \
+        # Claude Code only: the others number their own sessions, and the sealed lane and readable_gate know how.
+        resuming = agent == "claude" and readable_gate.is_resume(passthrough)
+        if agent in ("claude", "pi", "opencode", "goose") and not plain and not (agent == "claude" and resuming) \
                 and (user_model is None or _is_confidential_model(user_model)):
             from . import confidential as confidential_mod
             return confidential_mod.launch(passthrough if user_model is None else ["--model", user_model, *passthrough], agent=agent)
@@ -198,9 +189,10 @@ def main(argv: list[str] | None = None) -> int:
         # cumulatively (same dashboard link + cost). `claude --resume` never asks
         # for a model, so neither do we; an explicit `--model` is honored as an
         # override (resume but switch model).
-        if _is_resume(passthrough):
+        if resuming:
             from . import resume as resume_mod
-            return resume_mod.handle(passthrough, model_override=user_model, plain=plain)
+            return resume_mod.handle(passthrough, model_override=user_model, plain=plain,
+                                     native=bool(user_model and _is_premium_anthropic(user_model)))
         if user_model is not None:
             # Premium Anthropic pins (sonnet/opus) auto-route to the NATIVE path
             # — the user's own Anthropic creds, no proxy routing. The proxy can't
@@ -212,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
                     f"  → {user_model} is a premium Anthropic model; running "
                     f"natively (your Anthropic credentials, not routed).\n"
                 )
-                launch.launch_native_anthropic(extra_args=args)
+                launch.launch_native_anthropic(extra_args=args, plain=plain)
                 return 0  # never reached — exec replaces process
             # Explicit pin: `ir --model X [agent flags]` → launch directly.
             creds = config.load()
@@ -224,16 +216,16 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             if agent == "goose":
                 launch.launch_goose(user_model, creds, extra_args=passthrough,
-                                    why=lane.why_standard(user_model))
+                                    why=lane.why_standard(user_model, plain=plain), plain=plain)
             else:
                 launch.launch_through_inferroute(user_model, creds, extra_args=passthrough,
-                                                 why=lane.why_standard(user_model))
+                                                 why=lane.why_standard(user_model, plain=plain), plain=plain)
             return 0  # never reached — exec replaces process
         # No model specified → interactive picker so the user chooses one. Bare `ir` also picks the
         # AGENT (Henry, 23 Sep: "when we just do ir and get to choose the model we should also get to
         # choose the agent"). `ir pi` / `ir goose` / `ir opencode` already said which, so they do not ask.
         from . import choose as choose_mod
-        return choose_mod.run(passthrough, agent=agent, pick_agent=user_agent is None)
+        return choose_mod.run(passthrough, agent=agent, plain=plain, pick_agent=user_agent is None)
 
     cmd, rest = args[0], args[1:]
 
@@ -269,7 +261,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if cmd == "choose":
         from . import choose as choose_mod
-        return choose_mod.run(rest, pick_agent=True)
+        plain, rest = _extract_plain(rest)
+        return choose_mod.run(rest, plain=plain, pick_agent=True)
 
     if cmd == "gate":
         from . import gate as gate_mod
@@ -330,13 +323,13 @@ def main(argv: list[str] | None = None) -> int:
             return confidential_mod.launch(passthrough if user_model is None else ["--model", user_model, *passthrough], agent=cmd)
         if user_model is None:
             from . import choose as choose_mod
-            return choose_mod.run(passthrough, agent=cmd)
+            return choose_mod.run(passthrough, agent=cmd, plain=plain)
         creds = config.load()
         if not creds.is_valid:
             sys.stderr.write("\n  No inferroute key configured.\n  Run `ir login` to set one up.\n\n")
             return 2
         launch.launch_agent_plain(cmd, user_model, creds, extra_args=passthrough,
-                                  why=lane.why_standard(user_model))
+                                  why=lane.why_standard(user_model, plain=plain), plain=plain)
         return 0  # never reached — exec replaces process
 
     if cmd == "cline":
@@ -379,7 +372,7 @@ def main(argv: list[str] | None = None) -> int:
             return confidential_mod.launch(passthrough if user_model is None else ["--model", user_model, *passthrough], agent="goose")
         if user_model is None:
             from . import choose as choose_mod
-            return choose_mod.run(passthrough, agent="goose")
+            return choose_mod.run(passthrough, agent="goose", plain=plain)
         creds = config.load()
         if not creds.is_valid:
             sys.stderr.write(
@@ -393,7 +386,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if cmd == "anthropic":
         # Escape hatch — no env, no key check, no inferroute touch.
-        launch.launch_native_anthropic(extra_args=rest)
+        plain, rest = _extract_plain(rest)
+        if readable_gate.is_resume(rest):
+            from . import resume as resume_mod
+            return resume_mod.handle(rest, plain=plain, native=True)
+        launch.launch_native_anthropic(extra_args=rest, plain=plain)
         return 0  # never reached
 
     # Model selection is now `ir --model NAME`, not `ir <alias>`. If the user

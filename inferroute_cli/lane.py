@@ -111,10 +111,12 @@ def announce(lane: Lane, out=None) -> None:
     out.write("  ╚" + "═" * width + "╝\n\n")
 
 
-def why_standard(model: str | None, enclave_backed=None) -> str:
-    """The reason a launch that has ALREADY been routed to the plaintext lane is there. If the model runs
-    in an enclave then the only way to arrive here is that the user opted out; if it does not, there was
-    never a lane to take. Saves threading `--plain` down through every caller to say the same thing."""
-    if enclave_backed is None:
-        enclave_backed = globals()["enclave_backed"]
-    return USER_ASKED if (model and enclave_backed(model)) else NO_ENCLAVE
+def why_standard(model: str | None, enclave_backed=None, *, plain: bool = False) -> str:
+    """The reason a launch that has ALREADY been routed to the plaintext lane is there. `plain` is whether the user
+    typed --plain: the box must not say so when they did not. A model that can be sealed has no other way here,
+    so arriving with one and without it is a routing fault, and stops."""
+    if plain:
+        return USER_ASKED
+    if model and (enclave_backed or globals()["enclave_backed"])(model):
+        raise ValueError(f"{model} runs in an enclave: the standard lane needs --plain")
+    return NO_ENCLAVE

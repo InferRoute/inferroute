@@ -1065,8 +1065,8 @@ def launch(args: list[str], agent: str = "claude", *, probant: dict | None = Non
             else:
                 console.print(f"[red]unknown agent {agent}[/]")
                 return 2
-            if not resuming:
-                launch_mod._record_launch(session_id, alias.model_id, "confidential", agent=agent)
+            # Resumes too: without a row, a session that began on the standard lane would still read as standard.
+            launch_mod._record_launch(session_id, alias.model_id, "confidential", agent=agent)
             console.print(f"[grey58]{'resuming' if resuming else 'launching'} {agent} on the confidential lane · "
                           f"local endpoint 127.0.0.1:{port}[/]\n")
             reset_sigint = lambda: signal.signal(signal.SIGINT, signal.SIG_DFL)  # noqa: E731

@@ -19,6 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Iterable
 
+from . import readable_gate
 from .config import Credentials
 
 
@@ -161,19 +162,12 @@ def last_model() -> str | None:
         return None
 
 
-_RESUME_ARGV_FLAGS = ("--resume", "-r", "--continue", "-c")
-
-
-def _argv_has_resume(args: list[str]) -> bool:
-    return any(a in _RESUME_ARGV_FLAGS or a.startswith("--resume=") for a in args)
-
-
 def _launch_index_file() -> Path:
     return Path.home() / ".config" / "inferroute" / "launches.jsonl"
 
 
 def _record_launch(session_id: str, model_id: str, lane: str, agent: str = "claude") -> None:
-    """Append a one-line record of this fresh launch to the ir session index.
+    """Append a one-line record of this launch to the ir session index: fresh ones, and every sealed one.
 
     Lets `ir --resume`'s menu tell YOUR inferroute sessions (id → model/lane/cwd)
     apart from plain-`claude` ones and resume them on the right model. Append-only,
@@ -200,29 +194,47 @@ def _record_launch(session_id: str, model_id: str, lane: str, agent: str = "clau
         pass
 
 
+def launch_rows() -> tuple[list[dict], list[str] | None]:
+    """(every record in the index, the lines that could not be read). The second is None when the file is there
+    and cannot be opened; a missing file is an empty index."""
+    import json
+
+    rows: list[dict] = []
+    damaged: list[str] = []
+    try:
+        lines = _launch_index_file().read_text(encoding="utf-8", errors="replace").splitlines()
+    except FileNotFoundError:
+        return [], []
+    except OSError:
+        return [], None
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            rec = None
+        if isinstance(rec, dict):
+            rows.append(rec)
+        else:
+            damaged.append(line)
+    return rows, damaged
+
+
 def launch_index() -> dict[str, dict]:
-    """Read the ir session index into `{session_id: record}` (last write wins).
+    """Read the ir session index into `{session_id: record}`. The last record wins, except that a session once
+    recorded as confidential stays so.
 
     Each record: {id, model, lane, cwd, ts}. Empty dict if the index is absent or
     unreadable. Used by resume.py to mark/sort inferroute sessions in the menu.
     """
-    import json
-
     out: dict[str, dict] = {}
-    try:
-        for line in _launch_index_file().read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rec = json.loads(line)
-            except ValueError:
-                continue
-            sid = rec.get("id")
-            if isinstance(sid, str) and sid:
-                out[sid] = rec
-    except OSError:
-        return {}
+    for rec in launch_rows()[0]:
+        sid = rec.get("id")
+        if isinstance(sid, str) and sid:
+            if (out.get(sid) or {}).get("lane") == "confidential":
+                rec = {**rec, "lane": "confidential"}
+            out[sid] = rec
     return out
 
 
@@ -594,6 +606,7 @@ def launch_through_inferroute(
     session_id: str | None = None,
     *,
     why: str,
+    plain: bool = False,
 ) -> None:
     """Exec `claude` with inferroute env + --model pinned.
 
@@ -772,12 +785,9 @@ def launch_through_inferroute(
     # so `ir --resume`'s menu can list YOUR inferroute sessions distinctly from
     # plain-claude ones and resume them on their original model. (Resumes reuse an
     # existing id, already indexed, so only fresh launches add an entry.)
-    if not resuming:
-        _record_launch(
-            session_id,
-            model_id,
-            "economy-loop" if economy_loop else ("economy" if economy else "standard"),
-        )
+    def record() -> None:
+        if not resuming:
+            _record_launch(session_id, model_id, "economy-loop" if economy_loop else ("economy" if economy else "standard"))
 
     # A caller-supplied --permission-mode (the `permission_mode` param OR a passthrough
     # --permission-mode on the CLI) means the caller governs permissions, so we must NOT
@@ -804,11 +814,7 @@ def launch_through_inferroute(
     # for cumulative resume). Skip when resuming (extra already has `--resume
     # <id>`) or when the user manages the id/resume themselves.
     sid_args: list[str] = []
-    if (
-        not resuming
-        and not any(a == "--session-id" or a.startswith("--session-id=") for a in extra)
-        and not _argv_has_resume(extra)
-    ):
+    if not resuming and readable_gate.needs_session_id(extra):
         sid_args = ["--session-id", session_id]
     argv = [
         binary,
@@ -818,12 +824,15 @@ def launch_through_inferroute(
         *sid_args,
         *extra,
     ]
-    # execvpe replaces the current process — claude inherits our terminal.
-    os.execvpe(binary, argv, env)
+    # Replaces the current process — claude inherits our terminal.
+    readable_gate.start("claude", argv, env, reader="InferRoute", plain=plain, before=record)
 
 
-def launch_native_anthropic(extra_args: Iterable[str] = ()) -> None:
+def launch_native_anthropic(extra_args: Iterable[str] = (), *, plain: bool = False) -> None:
     """Exec plain `claude` — DO NOT touch ANTHROPIC_BASE_URL / API_KEY.
+
+    A sealed conversation does not open here either: the text would leave the sealed lane all the same, only
+    the reader changes. A new conversation gets its id from us, so that it can only be a new one.
 
     Whatever the user has set globally is what runs. If they're not
     authenticated, claude itself will tell them.
@@ -836,8 +845,9 @@ def launch_native_anthropic(extra_args: Iterable[str] = ()) -> None:
     binary = _require_claude_binary()
     extra = list(extra_args)
     status_args = _product_strip_settings_args(_native_strip_prefix(extra), extra)
-    argv = [binary, *_DEFAULT_FLAGS, *status_args, *extra]
-    os.execvp(binary, argv)
+    sid_args = ["--session-id", _new_session_id()] if readable_gate.needs_session_id(extra) else []
+    argv = [binary, *_DEFAULT_FLAGS, *status_args, *sid_args, *extra]
+    readable_gate.start("claude", argv, os.environ.copy(), reader="Anthropic", plain=plain)
 
 
 def launch_goose(
@@ -847,6 +857,7 @@ def launch_goose(
     session_id: str | None = None,
     *,
     why: str,
+    plain: bool = False,
 ) -> None:
     """Exec `goose session` with OpenAI env pointing at inferroute.
 
@@ -907,11 +918,10 @@ def launch_goose(
     # Persist session link and model
     _persist_session_link(creds.api_url, session_id)
     _persist_last_model(model_id)
-    _record_launch(session_id, model_id, "standard", agent="goose")
-
     # Goose CLI doesn't need --dangerously-skip-permissions (it's not CC)
     argv = [binary, "session", *extra_args]
-    os.execvpe(binary, argv, env)
+    readable_gate.start("goose", argv, env, reader="InferRoute", plain=plain,
+                        before=lambda: _record_launch(session_id, model_id, "standard", agent="goose"))
 
 
 # ── Goose config helpers (mirrors cowork.py pattern) ──────────────────────────
@@ -972,7 +982,7 @@ def _load_yaml(path: Path) -> dict:
 
 
 def launch_agent_plain(agent: str, model_id: str, creds: Credentials, extra_args: Iterable[str] = (),
-                       *, why: str) -> None:
+                       *, why: str, plain: bool = False) -> None:
     """Exec Pi or OpenCode on the STANDARD lane: straight at api.inferroute.ai with the user's
     key (Anthropic Messages dialect, which both speak natively), tagged with a session id."""
     from . import lane as _lane
@@ -1016,5 +1026,5 @@ def launch_agent_plain(agent: str, model_id: str, creds: Credentials, extra_args
         argv = agents_mod.opencode_env_argv(binary, env, list(extra_args), confidential=False, **kw)
     _persist_session_link(creds.api_url, session_id)
     _persist_last_model(alias.model_id)
-    _record_launch(session_id, alias.model_id, "standard", agent=agent)
-    os.execve(binary, argv, env)
+    readable_gate.start(agent, argv, env, reader="InferRoute", plain=plain,
+                        before=lambda: _record_launch(session_id, alias.model_id, "standard", agent=agent))

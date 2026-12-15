@@ -128,23 +128,21 @@ def _goose_desktop() -> str | None:
     return next((str(p) for p in cands if p.exists()), None)
 
 
-def _launch_desktop(app: str, env: dict) -> bool:
+def _launch_desktop(app: str, env: dict, *, sealed: bool, model: str, plain: bool) -> bool:
     """Launch the Goose Desktop app. Returns True if it started.
 
     macOS GUI apps don't inherit our shell env, so we pass GOOSE_DISABLE_KEYRING
     through `open --env` (goose then reads secrets.yaml instead of the keyring).
     """
+    from .readable_gate import start_goose_desktop
+    kw = dict(sealed=sealed, model=model, plain=plain)
     try:
         if sys.platform == "darwin":
-            subprocess.Popen(
-                ["open", "--env", "GOOSE_DISABLE_KEYRING=true", app],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
+            start_goose_desktop(["open", "--env", "GOOSE_DISABLE_KEYRING=true", app], **kw)
         elif sys.platform.startswith("win"):
-            subprocess.Popen([app], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            start_goose_desktop([app], env=env, **kw)
         else:  # linux — chrome-sandbox isn't setuid in a user-local install
-            subprocess.Popen([app, "--no-sandbox"], env=env, start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            start_goose_desktop([app, "--no-sandbox"], env=env, start_new_session=True, **kw)
         return True
     except Exception as e:
         print(f"  ✗ couldn't launch Goose Desktop ({e}).")
@@ -274,6 +272,7 @@ def cmd_cowork(rest: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="ir cowork", add_help=True)
     ap.add_argument("--configure-only", action="store_true", help="wire goose to InferRoute, don't launch")
     ap.add_argument("--model", default=None, help="model to pin (default: kimi)")
+    ap.add_argument("--plain", action="store_true", help="start it even if Goose's history holds sealed conversations")
     ns, _ = ap.parse_known_args(rest)
 
     creds = config.load()
@@ -298,7 +297,8 @@ def cmd_cowork(rest: list[str]) -> int:
     # is the real blocker, not a placeholder: a sealed session's local endpoint is bound to THIS process,
     # and the desktop app outlives it. Until that changes, everyday work here is on the readable lane.
     from . import lane as lane_mod
-    if _sealed_endpoint():
+    sealed = bool(_sealed_endpoint())
+    if sealed:
         print("  🔒 Sealed: goose is pointed at the confidential daemon on this machine.")
         print("     `ir confidential daemon status` shows whether it has actually carried anything.")
     else:
@@ -315,4 +315,5 @@ def cmd_cowork(rest: list[str]) -> int:
         return 1
 
     print(f"  Launching Goose Desktop (InferRoute · {host})…")
-    return 0 if _launch_desktop(desktop, _launch_env()) else 1
+    return 0 if _launch_desktop(desktop, _launch_env(), sealed=sealed, model=model or _default_model(),
+                                plain=ns.plain) else 1

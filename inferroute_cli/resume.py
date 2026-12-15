@@ -41,7 +41,7 @@ def _project_dir(cwd: str | None = None) -> Path:
     """Claude Code keeps a directory's transcripts under ~/.claude/projects/<path>/, with every character that is
     not a letter or digit turned into "-" (so "my.case", "my_case" and "my case" too). Mirror that for the cwd."""
     p = cwd if cwd is not None else os.getcwd()
-    return Path.home() / ".claude" / "projects" / re.sub(r"[^a-zA-Z0-9]", "-", p)
+    return readable_gate.claude_dir() / "projects" / re.sub(r"[^a-zA-Z0-9]", "-", p)
 
 
 def _real_model(name) -> bool:
@@ -155,55 +155,20 @@ def newest(cwd: str | None = None) -> str | None:
     return max(files, key=lambda p: p.stat().st_mtime).stem
 
 
-def _transcript_models(session_id: str, cwd: str | None = None) -> list[str]:
-    """Every real model the transcript names, in order. Reads the WHOLE file, unlike the menu's `_read_meta`:
-    this decides a lane, and one sealed turn anywhere makes the transcript a sealed one."""
-    out: list[str] = []
-    try:
-        with (_project_dir(cwd) / f"{session_id}.jsonl").open("r", encoding="utf-8", errors="ignore") as f:
-            for line in f:
-                if '"model"' not in line:
-                    continue
-                try:
-                    m = json.loads(line).get("message")
-                except (ValueError, AttributeError):
-                    continue
-                if isinstance(m, dict) and _real_model(m.get("model")):
-                    out.append(m["model"])
-    except OSError:
-        pass
-    return out
-
-
 # ── argv parsing ──────────────────────────────────────────────────────────────
 
 def _parse(args: list[str]) -> tuple[str, str | None, list[str]]:
     """(mode, explicit_id, rest). mode 'continue' for -c/--continue else 'menu';
-    explicit_id from `--resume <id>` / `--resume=<id>`; rest = args minus the
+    explicit_id from `--resume <id>` / `--resume=<id>` / `-r<id>`; rest = args minus the
     resume tokens so other passthrough flags survive."""
-    mode = "menu"
-    explicit_id: str | None = None
-    rest: list[str] = []
-    i = 0
-    while i < len(args):
-        a = args[i]
-        if a in ("-c", "--continue"):
+    mode, explicit_id, rest = "menu", None, []
+    for a in readable_gate.read_args("claude", args):
+        if a.name == "--continue":
             mode = "continue"
-            i += 1
-            continue
-        if a.startswith("--resume="):
-            explicit_id = a.split("=", 1)[1] or None
-            i += 1
-            continue
-        if a in ("-r", "--resume"):
-            if i + 1 < len(args) and not args[i + 1].startswith("-"):
-                explicit_id = args[i + 1]
-                i += 2
-                continue
-            i += 1
-            continue
-        rest.append(a)
-        i += 1
+        elif a.name == "--resume":
+            explicit_id = a.value or None
+        else:
+            rest += a.raw
     return mode, explicit_id, rest
 
 
@@ -329,7 +294,7 @@ def _pick(sessions: list[Session]) -> str | None:
 
 # ── orchestration ─────────────────────────────────────────────────────────────
 
-def _launch(model: str, extra_args: list[str], session_id: str | None) -> int:
+def _launch(model: str, extra_args: list[str], session_id: str | None, plain: bool = False) -> int:
     from .config import load
 
     creds = load()
@@ -341,33 +306,32 @@ def _launch(model: str, extra_args: list[str], session_id: str | None) -> int:
         return 2
     from . import lane as lane_mod
     launch.launch_through_inferroute(model, creds, extra_args=extra_args, session_id=session_id,
-                                     why=lane_mod.why_standard(model))
+                                     why=lane_mod.why_standard(model, plain=plain), plain=plain)
     return 0  # never reached — exec replaces process
 
 
-def _fallback(passthrough: list[str], plain: bool = False, model_override: str | None = None) -> int:
+def _seal(model: str | None, args: list[str]) -> int:
+    from . import confidential as confidential_mod, models as models_mod
+    model = model or confidential_mod.DEFAULT_MODEL
+    return confidential_mod.launch(["--model", models_mod.short_for_model_id(model) or model, *args])
+
+
+def _fallback(passthrough: list[str], plain: bool, model_override: str | None, native: bool) -> int:
     """A resume whose session we could not identify: no terminal for the menu, or nothing found to continue.
 
-    Without `--plain` this NEVER takes the standard lane (audits of 23 Sep and 15 Dec). Claude Code would get the
-    resume flag and may find a session we did not, and we cannot say whether that one was sealed. The last-used
-    model says nothing about it either. The sealed lane refuses a model it cannot run."""
-    model = model_override or launch.last_model()
-    if not plain:
-        if _parse(passthrough)[0] == "continue":
-            sys.stderr.write("\n  ir: found no session to continue in this directory. `ir --resume <id>` opens one by its id;\n"
-                             "  `--plain` lets Claude Code look for it, on the standard lane, which InferRoute can read.\n\n")
-            return 1
-        from . import confidential as confidential_mod, models as models_mod
-        if model is None or not (model_override or _enclave_backed(model)):
-            model = confidential_mod.DEFAULT_MODEL
-        sys.stderr.write("  → no session to resume here; starting a fresh confidential session on "
-                         f"{model} (--plain for the standard lane).\n")
-        short = models_mod.short_for_model_id(model) or model
-        return confidential_mod.launch(["--model", short, *passthrough])
-    if model is not None:
-        return _launch(model, passthrough, session_id=None)
-    from . import choose as choose_mod
-    return choose_mod.run(passthrough)
+    The resume flag is never handed on (audits of 23 Sep and 15 Dec): Claude Code may find a session we did not,
+    and we cannot say whether that one was sealed. The last-used model says nothing about it either."""
+    if _parse(passthrough)[0] == "continue":
+        sys.stderr.write("\n  ir: found no session to continue in this directory. `ir --resume <id>` opens one by its id.\n\n")
+        return 1
+    if plain or native:
+        sys.stderr.write("\n  ir: the list of sessions needs a terminal. `--resume <id>` opens one by its id.\n\n")
+        return 1
+    last = launch.last_model()
+    model = model_override or (last if last and _enclave_backed(last) else None)
+    sys.stderr.write("  → no session to resume here; starting a fresh confidential session"
+                     f"{f' on {model}' if model else ''} (--plain for the standard lane).\n")
+    return _seal(model, passthrough)
 
 
 def _enclave_backed(model: str) -> bool:
@@ -380,23 +344,15 @@ def _enclave_backed(model: str) -> bool:
         return True  # cannot tell: the sealed lane refuses a model it cannot run, the other one just reads it
 
 
-_SEALED_LABEL = " [confidential]"  # what the sealed launcher shows as the model name
-
-
-def _unrecorded(models: list[str]) -> tuple[bool, str | None]:
-    """(sealed?, model) for a session whose lane was not recorded, from the models it names. Sealed if any of
-    them is, or if none can be read. The model is the last one that can run there, None for the default."""
-    sealed = [m.removesuffix(_SEALED_LABEL) for m in models if m.endswith(_SEALED_LABEL) or _enclave_backed(m)]
-    if sealed:
-        return True, sealed[-1]
-    return (False, models[-1]) if models else (True, None)
-
-
-def handle(passthrough: list[str], model_override: str | None = None, plain: bool = False) -> int:
+def handle(passthrough: list[str], model_override: str | None = None, plain: bool = False, native: bool = False) -> int:
     """Resolve a resume target and launch it. `passthrough` is argv with `--model`
     already stripped; `model_override` is the model the user pinned, if any (it
-    wins over the session's recorded model). Returns an exit code (won't return on
-    a successful launch)."""
+    wins over the session's recorded model). `native` is `ir anthropic`: the same choice of session,
+    run on the user's own Anthropic account. Returns an exit code (won't return on
+    a successful launch).
+
+    What the conversation holds decides the lane, not the record of how it was started. This picks the session and
+    the lane; `readable_gate` checks the result again before anything readable starts."""
     mode, explicit_id, rest = _parse(passthrough)
     cwd = os.getcwd()
 
@@ -405,7 +361,7 @@ def handle(passthrough: list[str], model_override: str | None = None, plain: boo
         target = newest(cwd)
     elif target is None:  # menu
         if not sys.stdout.isatty():
-            return _fallback(passthrough, plain, model_override)  # no terminal → claude's own resume flow
+            return _fallback(passthrough, plain, model_override, native)
         sessions = list_sessions(cwd)
         if not sessions:
             sys.stderr.write("\n  ir: no past sessions to resume in this directory.\n\n")
@@ -416,45 +372,37 @@ def handle(passthrough: list[str], model_override: str | None = None, plain: boo
 
     if not target:
         # `-c` with nothing to continue, or an unresolved target.
-        return _fallback(passthrough, plain, model_override)
+        return _fallback(passthrough, plain, model_override, native)
+
+    # Before `rest`, which may hold `--` or an option that takes every word after it.
+    args = ["--resume", target, *rest]
+    if native:
+        launch.launch_native_anthropic([*(["--model", model_override] if model_override else []), *args], plain=plain)
+        return 0  # never reached — exec replaces process
 
     # Model: an explicit `--model` wins (resume but switch model); else the
     # session's own model — indexed inferroute model, else the transcript's —
     # falling back to the last-used model.
+    verdict = readable_gate.judge(target)
+    if plain and verdict.kind == readable_gate.PROVEN:
+        readable_gate.refuse_proven(target, "InferRoute")
     rec = launch.launch_index().get(target) or {}
-    lane = rec.get("lane")
-    named = _transcript_models(target, cwd)
-    if rec.get("model"):
-        named.append(rec["model"])
-    model = model_override or (named[-1] if named else None)
+    named = verdict.models + ([rec["model"]] if rec.get("model") else [])
+    if not plain:
+        # A model that can be sealed is sealed, as on a fresh launch, also when a conversation moves to it.
+        switch = bool(model_override and _enclave_backed(model_override))
+        if verdict.kind != readable_gate.CLEAR or switch:
+            sealed = [m.removesuffix(readable_gate.SEALED_LABEL) for m in named if readable_gate.sealed_model(m)]
+            if verdict.kind == readable_gate.UNCERTAIN:
+                sys.stderr.write("  → resuming on the confidential lane: we can't tell whether this session was "
+                                 f"sealed ({verdict.why}).\n")
+            return _seal(model_override or (sealed[-1] if sealed else None), args)
 
-    # A session opened on the confidential lane resumes on it — its transcript must not
-    # be replayed through the plaintext lane. (`--model` can switch enclave models.)
-    if not lane and not plain:
-        # The index row is best-effort: `launch._record_launch` swallows its write errors, and the file
-        # is plain unsigned JSONL outside INFERROUTE_HOME. Losing it must not be what decides
-        # confidentiality. A FRESH launch of an enclave-backed model takes the confidential lane
-        # (main.py), so a resume with no record of its lane takes it too — and says why, because the
-        # one outcome a professional must never get unannounced is the lane InferRoute can read.
-        # Not `last_model()` here: it belongs to another session and says nothing about this one.
-        sealed, found = _unrecorded(named)
-        if sealed or (model_override and _enclave_backed(model_override)):
-            from .confidential import DEFAULT_MODEL
-            why = ("this model is enclave-backed" if not sealed else "it ran on a sealed model" if found
-                   else "its transcript names no model, so it may be a sealed one")
-            sys.stderr.write("  → this session's lane was not recorded; resuming on the confidential lane "
-                             f"because {why} (--plain to override).\n")
-            lane, model = "confidential", model_override or found or DEFAULT_MODEL
-    if lane == "confidential":
-        from . import confidential as confidential_mod, models as models_mod
-        model = model or confidential_mod.DEFAULT_MODEL
-        short = models_mod.short_for_model_id(model) or model
-        return confidential_mod.launch(["--model", short, *rest, "--resume", target])
-
-    model = model or launch.last_model()
+    model = model_override or (named[-1].removesuffix(readable_gate.SEALED_LABEL) if named else None) or launch.last_model()
     if model is None:
-        return _fallback(passthrough, plain, model_override)
+        sys.stderr.write("\n  ir: add --model NAME: this session names no model.\n\n")
+        return 1
 
     # Tagging with `target` (== the session's inferroute id, for ir-origin
     # sessions) makes the resumed turns cumulative on the same dashboard + cost.
-    return _launch(model, list(rest) + ["--resume", target], session_id=target)
+    return _launch(model, args, session_id=target, plain=plain)

@@ -252,6 +252,10 @@ def _pick_agent(default: str) -> str | None:
 
 def run(extra_args=None, agent: str = "claude", plain: bool = False, pick_agent: bool = False) -> int:
     extra_args = list(extra_args or [])
+    if agent == "claude" and readable_gate.is_resume(extra_args):
+        # The session decides the model and the lane, not the picker.
+        from . import resume
+        return resume.handle(extra_args, plain=plain)
 
     # The picker is a full-screen TUI — it needs a real terminal. Bail clearly
     # rather than crash/hang when stdout isn't a TTY (pipes, CI, or an agent's
@@ -297,7 +301,7 @@ def run(extra_args=None, agent: str = "claude", plain: bool = False, pick_agent:
     from .launch import launch_goose, launch_native_anthropic, launch_through_inferroute
 
     if short == _ANTHROPIC:
-        launch_native_anthropic(extra_args)
+        launch_native_anthropic(extra_args, plain=plain)
         return 0  # never reached — exec replaces process
 
     alias = models.get(short)
@@ -312,16 +316,16 @@ def run(extra_args=None, agent: str = "claude", plain: bool = False, pick_agent:
         return confidential_mod.launch(["--model", alias.short, *extra_args], agent=agent)
     elif agent == "goose":
         from . import lane as lane_mod
-        launch_goose(alias.short, load(), extra_args=extra_args, why=lane_mod.why_standard(alias.short))
+        launch_goose(alias.short, load(), extra_args=extra_args, why=lane_mod.why_standard(alias.short, plain=plain), plain=plain)
     elif agent in ("pi", "opencode"):
         from .launch import launch_agent_plain
         from . import lane as lane_mod
         launch_agent_plain(agent, alias.short, load(), extra_args=extra_args,
-                           why=lane_mod.why_standard(alias.short))
+                           why=lane_mod.why_standard(alias.short, plain=plain), plain=plain)
     else:
         from . import lane as lane_mod
         launch_through_inferroute(alias.short, load(), extra_args=extra_args,
-                                  why=lane_mod.why_standard(alias.short))
+                                  why=lane_mod.why_standard(alias.short, plain=plain), plain=plain)
     return 0  # never reached — exec replaces process
 
 

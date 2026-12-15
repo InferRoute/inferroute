@@ -197,7 +197,7 @@ def _resume_with_no_index(monkeypatch, model="Kimi-K2.6"):
     write errors), unsigned, and outside INFERROUTE_HOME, so this is an ordinary state, not an exotic one."""
     from inferroute_cli import resume, launch, confidential
     monkeypatch.setattr(launch, "launch_index", lambda: {})
-    monkeypatch.setattr(resume, "_transcript_model", lambda *a, **k: model)
+    monkeypatch.setattr(resume, "_transcript_models", lambda *a, **k: [model] if isinstance(model, str) else list(model))
     seen = {}
     monkeypatch.setattr(confidential, "launch", lambda args: (seen.__setitem__("confidential", args), 0)[1])
     monkeypatch.setattr(resume, "_launch", lambda *a, **k: (seen.__setitem__("standard", True), 0)[1])
@@ -228,6 +228,45 @@ def test_a_model_that_is_not_enclave_backed_resumes_as_before(tmp_path, monkeypa
     resume, seen = _resume_with_no_index(monkeypatch, model="claude-sonnet-5")
     rc = resume.handle(["--resume", "sess-9"])
     assert rc == 0 and "confidential" not in seen and seen.get("standard")
+
+
+def test_claude_codes_own_error_lines_are_not_a_model(tmp_path, monkeypatch):
+    """Dec 2026: 81 of 431 sealed transcripts on one machine read back as `<synthetic>`, the name Claude Code gives
+    its own error lines. With the index row gone, those went to the lane InferRoute can read."""
+    from inferroute_cli import resume
+    cwd, proj = _setup(tmp_path, monkeypatch)
+    _write_transcript(proj, "s", model="Kimi-K3")
+    with (proj / "s.jsonl").open("a") as f:
+        f.write("\n" * 300)  # past the menu's 200-line prefix: the lane is decided on the whole file
+        f.write(json.dumps({"type": "assistant", "message": {"model": "minimax-m3"}}) + "\n")
+        f.write(json.dumps({"type": "assistant", "message": {"model": "<synthetic>"}}) + "\n")
+    assert resume._transcript_models("s", cwd) == ["Kimi-K3", "minimax-m3"]
+    _write_transcript(proj, "t", model="<synthetic>")
+    assert resume._transcript_models("t", cwd) == [] and resume._read_meta(proj / "t.jsonl")["model"] is None
+
+
+def test_an_unrecorded_lane_fails_closed(tmp_path, monkeypatch, capsys):
+    from inferroute_cli import confidential, launch
+    monkeypatch.setattr(launch, "last_model", lambda: "claude-sonnet-5")  # another session's: must not decide
+    for named, expect in (([], confidential.DEFAULT_MODEL),                 # nothing readable
+                          (["kimi-k3", "claude-sonnet-5"], "kimi-k3"),      # one sealed turn is enough
+                          (["glm-5.1 [confidential]"], "glm-5.1")):         # the name the sealed lane shows
+        resume, seen = _resume_with_no_index(monkeypatch, model=named)
+        assert resume.handle(["--resume", "sess-9"]) == 0
+        assert "standard" not in seen and seen["confidential"][:2] == ["--model", expect], named
+        assert "lane was not recorded" in capsys.readouterr().err
+    # switching such a session to a readable model is refused by the sealed lane, not done quietly
+    resume, seen = _resume_with_no_index(monkeypatch, model=["kimi-k3"])
+    resume.handle(["--resume", "sess-9"], model_override="minimax-m3")
+    assert "standard" not in seen and seen["confidential"][:2] == ["--model", "minimax-m3"]
+
+
+def test_an_error_while_asking_about_the_model_means_sealed(monkeypatch):
+    from inferroute_cli import main, resume
+    def boom(_m):
+        raise RuntimeError("catalog unreadable")
+    monkeypatch.setattr(main, "_is_confidential_model", boom)
+    assert resume._enclave_backed("anything") is True
 
 
 def test_the_fallback_path_does_not_take_the_plaintext_lane_in_silence(tmp_path, monkeypatch, capsys):

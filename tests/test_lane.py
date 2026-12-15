@@ -155,6 +155,23 @@ def test_a_withdrawn_sealed_model_stays_sealed_and_is_never_offered(monkeypatch,
     assert integrate.DEFAULT_AGENT_MODEL == cowork._default_model() == C.DEFAULT_MODEL, "one constant, not copies"
 
 
+def test_a_server_that_still_lists_a_withdrawn_model_does_not_get_it_offered(monkeypatch, capsys):
+    """The live catalog wins over the bundled one, and on 15 Dec 2026 it still listed both."""
+    from inferroute_cli import catalog, choose, confidential as C, models
+    old = [{"short": s, "model_id": i, "label": s, "standard": {"input": 0.1, "cached": 0.01, "output": 0.2},
+            "picker": {"name": s}, "enclave": True, "aliases": a}
+           for s, i, a in (("kimi-k2.6", "Kimi-K2.6", []), ("deepseek-v4-flash", "DeepSeek-V4-Flash", ["dsv4-flash"]))]
+    monkeypatch.setattr(catalog, "load", lambda: old + models._bundled_rows())
+    monkeypatch.setattr(models, "_RESOLVED", None)
+    for rows in (choose._options(), choose.confidential_options()):
+        shorts = {r[0] for r in rows}
+        assert "kimi-k3" in shorts and not {s for s in shorts if lane.retired(s)}
+    assert C.run(["models"]) == 0
+    out = capsys.readouterr().out
+    assert "kimi-k3" in out and "k2.6" not in out and "deepseek" not in out
+    assert C._resolve_model("dsv4-flash").short == C.DEFAULT_MODEL
+
+
 def test_the_floor_names_models_the_catalog_actually_knows():
     """A floor entry that matches no real model protects nothing and would never be noticed."""
     from inferroute_cli import models
